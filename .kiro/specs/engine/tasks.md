@@ -14,14 +14,14 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
   - [x] 1.3 pytest configuration and a first passing test
     - _Requirements: 11.3_
 
-- [ ] 2. PE reader
-  - [ ] 2.1 Headers, sections, data directories
+- [x] 2. PE reader
+  - [x] 2.1 Headers, sections, data directories
     - _Requirements: 1.1_
-  - [ ] 2.2 Imports by name and ordinal, with IAT addresses
+  - [x] 2.2 Imports by name and ordinal, with IAT addresses
     - _Requirements: 1.2, 4.3_
-  - [ ] 2.3 Exports, base relocations, TLS directory, version resource
+  - [x] 2.3 Exports, base relocations, TLS directory, version resource
     - _Requirements: 2.1, 4.2_
-  - [ ] 2.4 Tests against PE files built for the tests
+  - [x] 2.4 Tests against PE files built for the tests
     - _Requirements: 1.1, 2.1, 4.2_
 
 - [ ] 3. Survey

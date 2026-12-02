@@ -60,6 +60,17 @@ The agent is shipped as a Kiro Power, with specs, hooks and steering that struct
 2. THE list of knowledge sources SHALL live in a local, untracked configuration file outside the repository.
 3. THE agent SHALL use what it finds to understand the problem, and SHALL write its own implementation of the fix.
 
+### Requirement 8: Self-improvement
+
+**User Story:** As the agent, I want the engine to grow with each port, so that every fix makes the next port faster.
+
+#### Acceptance Criteria
+
+1. THE `animus scaffold` command SHALL, for a missing import named by a diagnosis, add a host implementation stub to the right Windows-layer file with the right argument count, register it, and add a test slot for it.
+2. THE agent SHALL record every fix in a learned-fix log as a symptom, the change, and the test that covers it, written so the entry applies to any game.
+3. WHEN the agent meets a symptom, THE `animus lookup` command SHALL search the learned-fix log before any other knowledge source.
+4. AFTER each fix, THE `animus check` command SHALL rerun every earlier goal of the current game and the engine test suite, and SHALL report any that no longer pass.
+
 ### Requirement 6: Hand over
 
 **User Story:** As a game owner, I want one command to play my game when the port is done.

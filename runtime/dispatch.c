@@ -57,10 +57,30 @@ static const char *json_safe(const char *s) {
     return buf;
 }
 
+/* Values on the guest stack that are the start of a translated function or just after a
+ * call into one: likely return addresses, newest first. */
+static int stack_trace(Cpu *c, uint32_t *out, int max) {
+    int n = 0;
+    if (!g_mem || c->esp == 0 || c->esp >= g_mem_size - 4096) return 0;
+    for (uint32_t a = c->esp; a < c->esp + 4096 && a + 4 <= g_mem_size && n < max; a += 4) {
+        uint32_t v = R32(a);
+        if (v < 0x1000 || v >= 0x20000000u) continue;
+        /* a return address follows a call instruction: e8 rel32 (5 bytes) or ff /2 (2-7 bytes) */
+        if (v >= 5 && (R8(v - 5) == 0xe8 || R8(v - 2) == 0xff || R8(v - 3) == 0xff || R8(v - 6) == 0xff)) out[n++] = v;
+    }
+    return n;
+}
+
 void runtime_fatal(Cpu *c, const char *kind, uint32_t addr, const char *detail) {
+    uint32_t trace[16];
+    int n = stack_trace(c, trace, 16);
+    char stack[16 * 12 + 4] = "";
+    size_t o = 0;
+    for (int i = 0; i < n; i++) o += (size_t)snprintf(stack + o, sizeof stack - o, "%s%u", i ? "," : "", trace[i]);
     fprintf(stderr, "{\"event\":\"fatal\",\"kind\":\"%s\",\"addr\":%u,\"detail\":\"%s\","
-            "\"eax\":%u,\"ecx\":%u,\"edx\":%u,\"ebx\":%u,\"esp\":%u,\"ebp\":%u,\"esi\":%u,\"edi\":%u}\n",
-            kind, addr, json_safe(detail), c->eax, c->ecx, c->edx, c->ebx, c->esp, c->ebp, c->esi, c->edi);
+            "\"eax\":%u,\"ecx\":%u,\"edx\":%u,\"ebx\":%u,\"esp\":%u,\"ebp\":%u,\"esi\":%u,\"edi\":%u,\"stack\":[%s]}\n",
+            kind, addr, json_safe(detail), c->eax, c->ecx, c->edx, c->ebx, c->esp, c->ebp, c->esi, c->edi, stack);
+    fflush(stderr);
     g_fatal_kind = kind;
     g_fatal_addr = addr;
     if (g_fatal_recovery) longjmp(*g_fatal_recovery, 1);

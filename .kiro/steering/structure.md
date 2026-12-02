@@ -14,7 +14,11 @@ animus/
 │   ├── survey.py            # `survey`: can this executable be ported (imports, graphics API, protection)
 │   ├── analyse.py           # `analyse`: functions, blocks, jump tables → image.json
 │   ├── x86/translate.py     # `translate`: one C function per guest function, and the dispatch table
-│   └── build.py             # `build`: analyse, translate, compile for native, node or web
+│   ├── build.py             # `build`: analyse, translate, compile for native, node or web
+│   ├── profile.py           # game profiles and goals (profiles/<id>/), machine-local paths (work/<id>/local.json)
+│   ├── agent.py             # `run`, `diagnose`, `check`: the porting loop's commands
+│   ├── scaffold.py          # `scaffold`: a host stub, its registration and a test slot for a missing import
+│   └── knowledge.py         # `learn`, `lookup`: the learned-fix log and local knowledge sources
 ├── runtime/                 # what translated code runs on
 │   ├── cpu.h, cpu.c         # Cpu state, guest memory access, flag arithmetic, x87 helpers
 │   ├── dispatch.h, dispatch.c # guest address → function, thunks → host functions, fatal reporting

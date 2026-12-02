@@ -191,15 +191,12 @@ sha256 = "<hash of the supported executable>"
 [guest]
 root = 'C:\Game'          # where the game thinks it is installed
 cd_label = ""             # volume label if the game checks its disc
-arena_mb = 1024
 
 [registry]
-'HKLM\Software\Vendor\Game\InstallPath' = 'C:\Game'
+'HKLM\Software\Vendor\Game\InstallPath' = 'sz:C:\Game'
 
 [analysis]
 extra_entries = []
-
-[patches]                 # address = reason; applied to the translation, never to the file
 ```
 
 ### Log events

@@ -1,0 +1,154 @@
+"""The porting loop's tools on small test programs: init, run, diagnose, scaffold, learn,
+lookup and the regression comparison."""
+
+import json
+import shutil
+import struct
+
+import pytest
+
+from animus import agent, knowledge, profile, scaffold
+from animus.cli import main
+from pebuild import DATA, PEBuilder
+
+
+@pytest.fixture
+def sandbox(tmp_path, monkeypatch):
+    """Profiles, work folders, the fix log and the Windows layer redirected into tmp_path."""
+    profiles = tmp_path / "profiles"
+    work = tmp_path / "work"
+    monkeypatch.setattr(profile, "PROFILES", profiles)
+    monkeypatch.setattr(profile, "WORK", work)
+    monkeypatch.setattr(knowledge, "PROFILES", profiles)
+    monkeypatch.setattr(knowledge, "FIXES", tmp_path / "knowledge" / "fixes.jsonl")
+    monkeypatch.setattr(knowledge, "LOCAL_CONFIG", tmp_path / "no-config.toml")
+    win32 = tmp_path / "win32"
+    shutil.copytree(scaffold.WIN32, win32)
+    monkeypatch.setattr(scaffold, "WIN32", win32)
+    monkeypatch.setattr(scaffold, "REGISTRY_C", win32 / "registry.c")
+    monkeypatch.setattr(scaffold, "COVERED", tmp_path / "imports_covered.txt")
+    return tmp_path
+
+
+def missing_import_exe(path):
+    b = PEBuilder()
+    iat = b.add_imports({"kernel32.dll": ["ExitProcess"], "mystery.dll": ["DoThing"]})
+    b.set_entry(b.add_code(f"""
+        push 3
+        push 2
+        call dword ptr [{iat[('mystery.dll', 'DoThing')]:#x}]
+        push 0
+        call dword ptr [{iat[('kernel32.dll', 'ExitProcess')]:#x}]
+    """))
+    path.write_bytes(b.build())
+
+
+def window_exe(path):
+    """Registers a class, creates a window and exits."""
+    b = PEBuilder()
+    iat = b.add_imports({"kernel32.dll": ["ExitProcess"],
+                         "user32.dll": ["RegisterClassA", "CreateWindowExA", "DefWindowProcA"]})
+    data_va = b.base + b.next_rva + 0x1000
+    wc, cls = data_va, data_va + 0x40
+    k = lambda d, n: f"{iat[(d, n)]:#x}"
+    b.set_entry(b.add_code(f"""
+        mov eax, dword ptr [{k('user32.dll', 'DefWindowProcA')}]
+        mov dword ptr [{wc + 4:#x}], eax
+        push {wc:#x}
+        call dword ptr [{k('user32.dll', 'RegisterClassA')}]
+        push 0
+        push 0x400000
+        push 0
+        push 0
+        push 240
+        push 320
+        push 0
+        push 0
+        push 0x10000000
+        push {cls:#x}
+        push {cls:#x}
+        push 0
+        call dword ptr [{k('user32.dll', 'CreateWindowExA')}]
+        push 0
+        call dword ptr [{k('kernel32.dll', 'ExitProcess')}]
+    """))
+    data = bytearray(0x80)
+    struct.pack_into("<I", data, 36, cls)
+    data[0x40:0x48] = b"TestWin\0"
+    b.add_section(".data", bytes(data), DATA)
+    path.write_bytes(b.build())
+
+
+def test_init_run_and_diagnose_missing_import(sandbox, capsys):
+    game = sandbox / "game"
+    game.mkdir()
+    missing_import_exe(game / "thing.exe")
+    assert main(["init", str(game), "--id", "testgame", "--exe", "thing.exe"]) == 0
+    capsys.readouterr()
+    prof = profile.load_profile("testgame")
+    assert prof.sha256 and {g.name for g in prof.goals()} == {"entry", "window", "first-frame"}
+    result = agent.run_goal("testgame", "entry")
+    d = result["diagnosis"]
+    assert d["outcome"] == "goal-reached"          # the entry point started
+    result = agent.run_goal("testgame", "window", rebuild=False)
+    d = result["diagnosis"]
+    assert d["outcome"] == "unimplemented-import"
+    assert d["detail"] == "mystery.dll!DoThing"
+    passed = json.loads((prof.work / "goals_passed.json").read_text())
+    assert "entry" in passed
+
+
+def test_window_goal(sandbox):
+    game = sandbox / "game"
+    game.mkdir()
+    window_exe(game / "win.exe")
+    profile.create_profile("wingame", game, "win.exe")
+    d = agent.run_goal("wingame", "window")["diagnosis"]
+    assert d["outcome"] == "goal-reached", d
+
+
+def test_scaffold_reads_argument_count_and_registers(sandbox):
+    game = sandbox / "game"
+    game.mkdir()
+    missing_import_exe(game / "thing.exe")
+    profile.create_profile("testgame", game, "thing.exe")
+    agent.build_profile(profile.load_profile("testgame"))
+    image = profile.load_profile("testgame").work / "build" / "gen" / "image.json"
+    r = scaffold.scaffold("mystery.dll", "DoThing", image)
+    assert r["status"] == "added" and r["arguments"] == 2 and r["convention"] == "stdcall"
+    text = (scaffold.WIN32 / "mystery.c").read_text()
+    assert "WINAPI_FN(DoThing)" in text and "RET(2, 0)" in text and "IMPORT(DLL_MYSTERY, DoThing)" in text
+    assert "mystery_imports" in (scaffold.WIN32 / "registry.c").read_text()
+    assert "mystery.dll!DoThing" in scaffold.COVERED.read_text()
+    assert scaffold.scaffold("mystery.dll", "DoThing", image)["status"] == "exists"
+    r = scaffold.scaffold("user32.dll", "FlashWindow", None, args=2)
+    assert r["status"] == "added" and "WINAPI_FN(FlashWindow)" in (scaffold.WIN32 / "user32.c").read_text()
+
+
+def test_learn_and_lookup(sandbox):
+    game = sandbox / "game"
+    game.mkdir()
+    missing_import_exe(game / "thing.exe")
+    profile.create_profile("somegame", game, "thing.exe", "Some Game")
+    knowledge.record_fix("GetDC on an 8-bit surface drew nothing", "gdi32: draw text into palettized surfaces",
+                         "tests/c/win32_tests.c test_ddraw", tags=["gdi", "ddraw"])
+    with pytest.raises(ValueError):
+        knowledge.record_fix("Some Game crashes", "x", "y")
+    hits = knowledge.lookup("text on 8-bit surface")
+    assert hits["fixes"] and "palettized" in hits["fixes"][0]["change"]
+
+
+def test_compare():
+    a = {"outcome": "unimplemented-import", "detail": "user32.dll!A"}
+    b = {"outcome": "unimplemented-import", "detail": "user32.dll!B"}
+    assert agent.compare(a, b) == "progress"
+    assert agent.compare(a, a) == "same"
+    assert agent.compare(a, {"outcome": "crash", "detail": "x"}) == "regression"
+    assert agent.compare(a, {"outcome": "goal-reached"}) == "goal-reached"
+
+
+def test_toml_round_trip():
+    data = {"game": {"id": "x", "name": "X Game", "exe": "x.exe", "sha256": "ab"},
+            "guest": {"root": "C:\\Game", "cd_label": ""}, "analysis": {"extra_entries": [4198400]},
+            "registry": {"HKLM\\Software\\X\\Path": "sz:C:\\Game"}}
+    assert profile.toml_loads(profile.toml_dumps(data)) == data

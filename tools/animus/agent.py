@@ -48,7 +48,8 @@ def build_profile(prof: Profile, target: str = "native") -> Path:
 
         out = stage(prof)
         for f in binary.parent.glob("animus.*"):
-            shutil.copy2(f, out / f.name)
+            if f.resolve() != (out / f.name).resolve():
+                shutil.copy2(f, out / f.name)
         return out / "animus.mjs"
     return binary
 

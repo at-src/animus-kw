@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Guard shell commands",
+      "description": "Before any tool call, block shell commands that install outside .venv or globally, force-push, hard-reset, rewrite history, delete recursively, print .env or stage work/, third_party/, game files or builds.",
+      "trigger": "PreToolUse",
+      "action": {
+        "type": "command",
+        "command": "python .kiro/hooks/scripts/guard_shell.py"
+      },
+      "timeout": 10,
+      "enabled": true
+    }
+  ]
+}

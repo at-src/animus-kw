@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Run the test suite after a spec task",
+      "description": "When a spec task is marked complete, run the full test suite and add the summary to the context.",
+      "trigger": "PostTaskExec",
+      "action": {
+        "type": "command",
+        "command": "python .kiro/hooks/scripts/run_tests.py"
+      },
+      "timeout": 900,
+      "enabled": true
+    }
+  ]
+}

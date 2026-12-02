@@ -1,0 +1,35 @@
+# Per-game analysis, translations, builds and runs
+work/
+
+# Downloaded toolchains
+third_party/*
+!third_party/README.md
+
+# Game files
+game/
+games/
+original/
+*.exe
+*.dll
+*.EXE
+*.DLL
+!tests/fixtures/**/*.exe
+!tests/fixtures/**/*.dll
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Build output
+build/
+*.o
+*.wasm
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Rerun the goal when a profile changes",
+      "description": "When a game profile, goal or input script is saved, rerun the goal being worked on and compare it with the last run.",
+      "trigger": "PostFileSave",
+      "matcher": "(^|[\\\\/])profiles[\\\\/].*\\.(toml|input)$",
+      "action": {
+        "type": "agent",
+        "prompt": "A game profile, goal or input script in profiles/ was just saved. Rerun the goal being worked on with `animus run <id> --goal <goal>` through .venv, compare the diagnosis with the previous run, and report whether it is progress, the same or a regression. Do not change engine code in response to this hook alone."
+      },
+      "enabled": true
+    }
+  ]
+}

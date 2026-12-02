@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Run instruction and analyser tests when the translator changes",
+      "description": "When the translator, the analyser or the CPU helpers are saved, run the instruction and analyser tests.",
+      "trigger": "PostFileSave",
+      "matcher": "tools[\\\\/]animus[\\\\/](x86[\\\\/].*|analyse)\\.py$|runtime[\\\\/]cpu\\.(c|h)$",
+      "action": {
+        "type": "command",
+        "command": "python .kiro/hooks/scripts/run_tests.py \"instructions or analyse\""
+      },
+      "timeout": 600,
+      "enabled": true
+    }
+  ]
+}

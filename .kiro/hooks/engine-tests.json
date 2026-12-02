@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Run engine tests when the runtime or the Windows layer changes",
+      "description": "When a C file in runtime/, win32/ or host/ is saved, run the Windows-layer tests and the end-to-end programs.",
+      "trigger": "PostFileSave",
+      "matcher": "(^|[\\\\/])(runtime|win32|host)[\\\\/][^\\\\/]+\\.(c|h)$",
+      "action": {
+        "type": "command",
+        "command": "python .kiro/hooks/scripts/run_tests.py \"win32_layer or programs or end_to_end\""
+      },
+      "timeout": 600,
+      "enabled": true
+    }
+  ]
+}

@@ -4,7 +4,7 @@ match what the program drew."""
 import subprocess
 
 from animus.build import build
-from programs import gdi_window_exe, seh_exe
+from programs import big_exe, gdi_window_exe, seh_exe
 
 
 def read_ppm(path):
@@ -47,3 +47,13 @@ def test_structured_exceptions(tmp_path):
     r = run("lost.exe")
     assert r.returncode == 3
     assert b'"kind":"raise-exception"' in r.stderr and b"not handled" in r.stderr
+
+def test_large_executable_loads(tmp_path):
+    # engine 4.1: an image larger than the allocator's mapping threshold loads and runs.
+    game = tmp_path / "game"
+    game.mkdir()
+    big_exe(game / "big.exe")
+    binary, _ = build(str(game / "big.exe"), str(tmp_path / "out"), "native")
+    r = subprocess.run([str(binary), "--game", str(game), "--exe", "big.exe", "--save", str(tmp_path / "save")],
+                       capture_output=True, timeout=60)
+    assert r.returncode == 4, r.stderr[-2000:]

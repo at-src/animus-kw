@@ -195,3 +195,24 @@ def seh_exe(path, unhandled=False):
     b.set_entry(b.add_code(code) + handlers_len[0])
     b.add_section(".data", bytes(0x100), DATA)
     path.write_bytes(b.build())
+
+def big_exe(path, padding=4 << 20):
+    """Exits with code 4 after reading the last byte of a large data section, so the loader
+    must keep everything it needs from the file after the file's buffer is gone."""
+    b = PEBuilder()
+    iat = b.add_imports({"kernel32.dll": ["ExitProcess"]})
+    data_va = b.base + b.next_rva + 0x1000
+    last = data_va + padding - 1
+
+    def code(va):
+        return f"""
+            movzx eax, byte ptr [{last:#x}]
+            push eax
+            call dword ptr [{iat[('kernel32.dll', 'ExitProcess')]:#x}]
+        """
+
+    b.set_entry(b.add_code(code))
+    data = bytearray(padding)
+    data[-1] = 4
+    b.add_section(".data", bytes(data), DATA)
+    path.write_bytes(b.build())

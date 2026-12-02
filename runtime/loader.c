@@ -136,6 +136,7 @@ int image_load(const char *host_path, LoadedImage *out) {
     img.entry = rd32(opt + 16) ? img.base + rd32(opt + 16) : 0;
     img.is_dll = (chars & 0x2000) != 0;
     uint32_t headers = rd32(opt + 60);
+    uint32_t imp = rd32(opt + 96 + 8);   /* read now: `opt` points into `file`, freed below */
     if (img.base + img.size > GUEST_IMAGES_HI) {
         log_event("loader", "{\"error\":\"image above the image area\",\"base\":%u}", img.base);
         free(file);
@@ -152,7 +153,6 @@ int image_load(const char *host_path, LoadedImage *out) {
     free(file);
 
     /* Imports: descriptors of 20 bytes, each with a lookup table and the IAT. */
-    uint32_t imp = rd32(opt + 96 + 8);
     if (imp) {
         for (uint32_t d = img.base + imp; R32(d + 12); d += 20) {
             char dll[64];

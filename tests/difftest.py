@@ -214,7 +214,7 @@ def run_translated(cases: list[Case], codes: list[bytes], workdir: str) -> list[
         "data_addr": DATA, "data_size": DATA_SIZE, "magic": RETURN_MAGIC,
     })
     exe = work / ("difftest.exe" if os.name == "nt" else "difftest")
-    cmd = compiler() + ["-O1", "-std=c11", "-w", f"-I{RUNTIME}", f"-I{work}", "-o", str(exe),
+    cmd = compiler() + ["-O1", "-std=gnu11", "-w", f"-I{RUNTIME}", f"-I{work}", "-o", str(exe),
                         str(RUNTIME / "cpu.c"), str(RUNTIME / "dispatch.c"),
                         str(work / "gen.c"), str(work / "table.c"), str(work / "main.c"), "-lm"]
     if os.name == "nt":

@@ -91,7 +91,7 @@ def compile_and_link(target: str, gen_dir: Path, out_dir: Path, jobs: int | None
     obj_dir.mkdir(exist_ok=True)
     cc = native_cc() if target == "native" else emcc()
     includes = [f"-I{ROOT / 'runtime'}", f"-I{gen_dir}"]
-    flags = [opt, "-std=c11", "-w", "-fno-strict-aliasing", "-pthread"] + includes
+    flags = [opt, "-std=gnu11", "-w", "-fno-strict-aliasing", "-pthread"] + includes
     if target == "native":
         flags += ["-g"]
     sources = engine_sources(target) + sorted(gen_dir.glob("*.c"))

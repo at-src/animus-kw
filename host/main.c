@@ -17,6 +17,7 @@ extern char g_command_line[1024];
 extern char g_cd_label[64];
 
 void register_all_imports(void);
+Cpu *g_main_cpu;   /* the game's main thread, for hang samples */
 int host_platform_init(int argc, char **argv);   /* window, audio, input; per host */
 
 static int usage(void) {
@@ -66,6 +67,7 @@ int main(int argc, char **argv) {
     GuestThread *t = thread_create_record(0x400000u);
     t_self = t;
     Cpu *c = &t->cpu;
+    g_main_cpu = c;
 
     jmp_buf exit_jb, fatal_jb;
     g_exit_jump = &exit_jb;

@@ -12,10 +12,10 @@ The plan builds the porting agent on top of the engine's tools: the command line
   - [x] 1.2 Run folders under `work/<id>/runs/<n>/` with log, screenshots and the command used
     - _Requirements: 1.3_
 
-- [ ] 2. Diagnose
+- [x] 2. Diagnose
   - [x] 2.1 Log parser and the outcome classes
     - _Requirements: 2.1_
-  - [ ] 2.2 Guest call stack and hang hot spots in the diagnosis
+  - [x] 2.2 Guest call stack and hang hot spots in the diagnosis
     - _Requirements: 2.2, 2.3_
   - [x] 2.3 Tests: a missing import diagnosed from a real run, a window goal reached, and the comparison of two diagnoses
     - _Requirements: 2.1, 2.2_
@@ -30,10 +30,10 @@ The plan builds the porting agent on top of the engine's tools: the command line
   - [x] 4.1 Local configuration file and text search with file and line results
     - _Requirements: 5.1, 5.2, 5.3_
 
-- [ ] 5. Fix loop support
+- [x] 5. Fix loop support
   - [x] 5.1 Compare two diagnoses and report progress or regression
     - _Requirements: 3.2, 3.3_
-  - [ ] 5.2 Progress log writer
+  - [x] 5.2 `animus status`: goals passed, the next goal and the last run (the agent keeps PROGRESS.md)
     - _Requirements: 3.4, 3.5_
 
 - [x] 6. Power

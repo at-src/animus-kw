@@ -200,6 +200,11 @@ def diagnose_run(run_dir: Path, goal: Goal | None = None) -> dict:
         diag["outcome"] = "early-exit"
         diag["detail"] = json.dumps(exits[-1].get("data"))
         return diag
+    samples = [e["data"].get("stack", []) for e in events if e.get("event") == "hang-sample" and isinstance(e.get("data"), dict)]
+    if samples:
+        from collections import Counter as _C
+        counts = _C(a for s in samples for a in s[:4])
+        diag["hot_return_addresses"] = [f"0x{a:08x} x{n}" for a, n in counts.most_common(8)]
     if result.get("timed_out") or kinds.get("run-end"):
         if not kinds.get("first-frame"):
             diag["outcome"] = "no-frames" if kinds.get("user32") else "hang"
@@ -256,3 +261,21 @@ def compare(before: dict, after: dict) -> str:
     if b == a or order.index(a) >= order.index(b):
         return "progress" if after.get("detail") != before.get("detail") else "same"
     return "regression"
+
+# ---------------------------------------------------------------- status
+
+
+def status(pid: str) -> dict:
+    prof = load_profile(pid)
+    passed_file = prof.work / "goals_passed.json"
+    passed = json.loads(passed_file.read_text()) if passed_file.exists() else {}
+    runs = sorted((prof.work / "runs").glob("[0-9]*")) if (prof.work / "runs").exists() else []
+    last = None
+    if runs and (runs[-1] / "result.json").exists():
+        r = json.loads((runs[-1] / "result.json").read_text())
+        last = {"run": runs[-1].name, "goal": r.get("goal"), "outcome": r["diagnosis"]["outcome"],
+                "detail": r["diagnosis"]["detail"]}
+    goals = [g.name for g in prof.goals()]
+    nxt = next((g for g in goals if g not in passed), None)
+    return {"game": prof.data["game"].get("name", pid), "goals": goals, "passed": sorted(passed), "next": nxt,
+            "runs": len(runs), "last_run": last}

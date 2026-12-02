@@ -84,6 +84,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-tests", action="store_true")
     p.set_defaults(run=_cmd_check)
 
+    p = sub.add_parser("status", help="goals passed, the next goal and the last run")
+    p.add_argument("id")
+    p.set_defaults(run=_cmd_status)
+
+    p = sub.add_parser("setup", help="install the toolchains into third_party/ (Emscripten, Node helpers)")
+    p.set_defaults(run=_cmd_setup)
+
     p = sub.add_parser("serve", help="serve a profile's browser build")
     p.add_argument("id")
     p.add_argument("--port", type=int, default=8080)
@@ -218,6 +225,19 @@ def _cmd_check(args) -> int:
     report = check(args.id, engine_tests=not args.no_tests)
     _print(report)
     return 1 if report["regressions"] else 0
+
+
+def _cmd_status(args) -> int:
+    from .agent import status
+
+    _print(status(args.id))
+    return 0
+
+
+def _cmd_setup(args) -> int:
+    from .setup import setup
+
+    return setup()
 
 
 def _cmd_serve(args) -> int:

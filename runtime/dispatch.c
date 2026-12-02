@@ -59,7 +59,7 @@ static const char *json_safe(const char *s) {
 
 /* Values on the guest stack that are the start of a translated function or just after a
  * call into one: likely return addresses, newest first. */
-static int stack_trace(Cpu *c, uint32_t *out, int max) {
+int stack_trace(Cpu *c, uint32_t *out, int max) {
     int n = 0;
     if (!g_mem || c->esp == 0 || c->esp >= g_mem_size - 4096) return 0;
     for (uint32_t a = c->esp; a < c->esp + 4096 && a + 4 <= g_mem_size && n < max; a += 4) {

@@ -71,8 +71,8 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
     - **Property 1: Translated instructions match x86**
     - **Validates: Requirements 3.2, 3.3, 3.8**
 
-- [ ] 7. Toolchain setup
-  - [ ] 7.1 `animus setup`: install Emscripten into `third_party/` and Python dependencies
+- [x] 7. Toolchain setup
+  - [x] 7.1 `animus setup`: install Emscripten into `third_party/` and Python dependencies
     - _Requirements: 9.2, 10.1_
   - [x] 7.2 `animus build`: parallel emcc compile, web and node outputs
     - _Requirements: 9.2, 10.1_

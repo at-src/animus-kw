@@ -16,9 +16,10 @@ animus/
 │   ├── x86/translate.py     # `translate`: one C function per guest function, and the dispatch table
 │   ├── build.py             # `build`: analyse, translate, compile for native, node or web
 │   ├── profile.py           # game profiles and goals (profiles/<id>/), machine-local paths (work/<id>/local.json)
-│   ├── agent.py             # `run`, `diagnose`, `check`: the porting loop's commands
+│   ├── agent.py             # `run`, `diagnose`, `check`, `status`: the porting loop's commands
 │   ├── scaffold.py          # `scaffold`: a host stub, its registration and a test slot for a missing import
 │   ├── knowledge.py         # `learn`, `lookup`: the learned-fix log and local knowledge sources
+│   ├── setup.py             # `setup`: Emscripten and Node helpers into third_party/
 │   ├── web.py               # `serve`: stage and serve a browser build
 │   ├── browser_check.mjs    # headless Chromium check of a browser build
 │   └── package.json         # Node helper dependencies

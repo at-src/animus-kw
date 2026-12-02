@@ -43,6 +43,8 @@ flowchart TB
 | `animus learn --symptom --change --test [--file] [--tag]` | Records a fix in the learned-fix log |
 | `animus lookup <query>` | Searches the learned-fix log, then the local knowledge sources |
 | `animus check [<id>] [--no-tests]` | Engine tests and every goal passed before; reports regressions |
+| `animus status <id>` | Goals passed, the next goal and the last run |
+| `animus setup` | Installs Emscripten and the Node helpers into `third_party/` |
 | `animus serve <id> [--port]` | Serves the browser build |
 
 ### Component 2: Run and diagnose (`tools/animus/agent.py`)
@@ -57,7 +59,7 @@ A run lives in `work/<id>/runs/<n>/`: `command.json`, `log.jsonl` (the engine's 
 | `unsupported-instruction` | address and mnemonic | Add the instruction to the translator, with a test |
 | `crash` | fault kind and address, registers, guest stack | Read the guest code at the address; fix the host function that returned bad data |
 | `early-exit` | ExitProcess or a message box | Find the check that failed (missing file, registry value, caps) |
-| `hang` | no window and no frames | Find the wait or spin loop and the event it waits for |
+| `hang` | no window and no frames, hot return addresses | Find the wait or spin loop and the event it waits for |
 | `no-frames` | window created, no present | Presentation path |
 | `goal-not-reached` | frames, but not every expected event | Next input step, or the feature the goal needs |
 | `goal-reached` | the goal's expected events | Move to the next goal |

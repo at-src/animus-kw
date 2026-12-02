@@ -67,12 +67,32 @@ static void load_input(const char *path) {
     }
 }
 
+extern Cpu *g_main_cpu;
+int stack_trace(Cpu *c, uint32_t *out, int max);
+
+/* Where the main thread is: return addresses on its stack, newest first. */
+static void sample_main_thread(void) {
+    if (!g_main_cpu) return;
+    uint32_t trace[12];
+    int n = stack_trace(g_main_cpu, trace, 12);
+    char list[12 * 12 + 4] = "";
+    size_t o = 0;
+    for (int i = 0; i < n; i++) o += (size_t)snprintf(list + o, sizeof list - o, "%s%u", i ? "," : "", trace[i]);
+    log_event("hang-sample", "{\"esp\":%u,\"stack\":[%s]}", g_main_cpu->esp, list);
+}
+
 static void *watchdog(void *arg) {
     (void)arg;
+    double next_sample = 2.0;
     for (;;) {
         struct timespec ts = { 0, 100000000L };
         nanosleep(&ts, NULL);
+        if (display_frame_count() == 0 && guest_seconds() >= next_sample) {
+            sample_main_thread();
+            next_sample += 2.0;
+        }
         if (g_max_seconds > 0 && guest_seconds() >= g_max_seconds) {
+            sample_main_thread();
             log_event("run-end", "{\"reason\":\"seconds\",\"frames\":%llu}",
                       (unsigned long long)display_frame_count());
             fflush(NULL);

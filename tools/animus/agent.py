@@ -94,6 +94,7 @@ def run_goal(pid: str, goal_name: str, target: str = "native", rebuild: bool = T
     (run_dir / "stderr.txt").write_bytes(err)
     result = {"goal": goal_name, "exit_code": code, "timed_out": timed_out, "seconds": round(time.time() - start, 2),
               "run_dir": str(run_dir)}
+    (run_dir / "result.json").write_text(json.dumps(result, indent=1))   # the diagnosis reads it
     diag = diagnose_run(run_dir, goal)
     result["diagnosis"] = diag
     (run_dir / "result.json").write_text(json.dumps(result, indent=1))
@@ -194,6 +195,12 @@ def diagnose_run(run_dir: Path, goal: Goal | None = None) -> dict:
             diag["outcome"] = "crash"
             diag["detail"] = f"{kind} at 0x{fatal.get('addr', 0):08x}: {detail}"
         diag["guest_stack"] = [f"0x{a:08x}" for a in fatal.get("stack", [])]
+        return diag
+    code = result.get("exit_code")
+    if isinstance(code, int) and code < 0:
+        # Killed by a signal with no fatal event: the host itself crashed, not the guest.
+        diag["outcome"] = "crash"
+        diag["detail"] = f"the host process was killed by signal {-code} before the guest reported anything"
         return diag
     exits = [e for e in events if e.get("event") == "exit"]
     if exits and not result.get("timed_out"):

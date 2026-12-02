@@ -152,3 +152,12 @@ def test_toml_round_trip():
             "guest": {"root": "C:\\Game", "cd_label": ""}, "analysis": {"extra_entries": [4198400]},
             "registry": {"HKLM\\Software\\X\\Path": "sz:C:\\Game"}}
     assert profile.toml_loads(profile.toml_dumps(data)) == data
+
+
+def test_host_crash_is_diagnosed(tmp_path):
+    # agent 2.1: a host process killed by a signal is a crash, not an unknown outcome.
+    from animus.agent import diagnose_run
+    (tmp_path / "result.json").write_text(json.dumps({"exit_code": -11, "timed_out": False}))
+    (tmp_path / "log.jsonl").write_text("")
+    d = diagnose_run(tmp_path)
+    assert d["outcome"] == "crash" and "signal 11" in d["detail"]

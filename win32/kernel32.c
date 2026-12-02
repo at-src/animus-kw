@@ -1362,26 +1362,31 @@ WINAPI_FN(GetDiskFreeSpaceExA) {
     RET(4, 1);
 }
 
-/* File mappings: read the whole file into guest memory. */
+/* File mappings: a view is a copy of the file's bytes in guest memory. The mapping keeps
+ * the file's host path, because the guest may close the file handle while the mapping
+ * stays open (Windows allows that). */
 WINAPI_FN(CreateFileMappingA) {
-    FileObj *fo = file_of(ARG(0));
-    if (!fo) RET(6, 0);
-    RET(6, handle_new(HK_MAPPING, fo));
+    WinHandle *fw = handle_get(ARG(0), HK_FILE);
+    if (!fw || !fw->path[0]) RET(6, 0);
+    uint32_t h = handle_new(HK_MAPPING, NULL);
+    WinHandle *w = handle_get(h, HK_MAPPING);
+    if (w) snprintf(w->path, sizeof w->path, "%s", fw->path);
+    RET(6, h);
 }
 
 WINAPI_FN(MapViewOfFile) {
     WinHandle *w = handle_get(ARG(0), HK_MAPPING);
     if (!w) RET(5, 0);
-    FileObj *fo = w->obj;
+    FILE *f = fopen(w->path, "rb");
+    if (!f) RET(5, 0);
     uint32_t offset = ARG(2), size = ARG(4);
-    long cur = ftell(fo->f);
-    fseek(fo->f, 0, SEEK_END);
-    long end = ftell(fo->f);
-    if (!size) size = (uint32_t)end - offset;
-    uint32_t a = valloc_reserve(0, size);
-    fseek(fo->f, (long)offset, SEEK_SET);
-    if (a) (void)fread(HP(a), 1, size, fo->f);
-    fseek(fo->f, cur, SEEK_SET);
+    fseek(f, 0, SEEK_END);
+    long end = ftell(f);
+    if (!size) size = end > (long)offset ? (uint32_t)end - offset : 0;
+    uint32_t a = size ? valloc_reserve(0, size) : 0;
+    fseek(f, (long)offset, SEEK_SET);
+    if (a) (void)fread(HP(a), 1, size, f);
+    fclose(f);
     RET(5, a);
 }
 

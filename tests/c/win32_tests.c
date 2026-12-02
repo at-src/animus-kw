@@ -495,6 +495,20 @@ static void test_paths(void) {
     snprintf(g_save_root, sizeof g_save_root, "%s", save);
 }
 
+/* A view stays readable after the guest closes the file handle the mapping was made from. */
+static void test_mapping(void) {
+    FILE *f = fopen("map.bin", "wb");
+    fwrite("mapped bytes", 1, 12, f);
+    fclose(f);
+    uint32_t h = call("kernel32.dll", "CreateFileA", 7, str("C:\\Game\\map.bin"), 0x80000000u, 1, 0, 3, 0x80, 0);
+    CHECK(h != 0xffffffffu);
+    uint32_t m = call("kernel32.dll", "CreateFileMappingA", 6, h, 0, 2, 0, 0, 0);
+    CHECK(m != 0);
+    CHECK(call("kernel32.dll", "CloseHandle", 1, h) == 1);
+    uint32_t v = call("kernel32.dll", "MapViewOfFile", 5, m, 4, 0, 0, 0);
+    CHECK(v != 0 && memcmp(HP(v), "mapped bytes", 12) == 0);
+}
+
 int main(void) {
     if (memory_init() != 0) return 2;
     register_all_imports();
@@ -509,6 +523,7 @@ int main(void) {
     test_dinput();
     test_d3d8();
     test_paths();
+    test_mapping();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

@@ -224,6 +224,7 @@ int strncasecmp_portable(const char *a, const char *b, size_t n) {
 static void resolve_under(const char *root, const char *rel, char *out, size_t n) {
     char cur[1024];
     snprintf(cur, sizeof cur, "%s", root);
+    const size_t rootlen = strlen(cur);
     const char *p = rel;
     while (*p) {
         const char *slash = strchr(p, '/');
@@ -232,7 +233,11 @@ static void resolve_under(const char *root, const char *rel, char *out, size_t n
         if (len >= sizeof part) len = sizeof part - 1;
         memcpy(part, p, len);
         part[len] = 0;
-        if (len && strcmp(part, ".") != 0) {
+        if (strcmp(part, "..") == 0) {
+            /* Up one folder, but never above the root: a guest path stays inside it. */
+            char *last = strrchr(cur, '/');
+            if (strlen(cur) > rootlen && last && (size_t)(last - cur) >= rootlen) *last = 0;
+        } else if (len && strcmp(part, ".") != 0) {
             if (!find_ci(cur, part, real, sizeof real)) snprintf(real, sizeof real, "%s", part);
             size_t l = strlen(cur);
             snprintf(cur + l, sizeof cur - l, "/%s", real);

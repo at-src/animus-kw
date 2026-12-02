@@ -475,6 +475,25 @@ static void test_d3d8(void) {
     CHECK(frame_pixel(160, 130, 0) == 255 && frame_pixel(160, 130, 1) == 255 && frame_pixel(160, 130, 2) == 0);
 }
 
+/* Guest paths resolve under the game or save folder, whatever ".." they contain. */
+static void test_paths(void) {
+    char host[1024], game[1024], save[1024];
+    snprintf(game, sizeof game, "%s", g_game_root);
+    snprintf(save, sizeof save, "%s", g_save_root);
+    snprintf(g_game_root, sizeof g_game_root, "gameroot");
+    snprintf(g_save_root, sizeof g_save_root, "saveroot");
+    path_map("C:\\Game\\..\\..\\..\\secret.txt", host, sizeof host, 0);
+    CHECK(strcmp(host, "gameroot/secret.txt") == 0);
+    path_map("C:\\Game\\data\\..\\maps\\a.map", host, sizeof host, 0);
+    CHECK(strcmp(host, "gameroot/maps/a.map") == 0);
+    path_map("..\\..\\x\\y.txt", host, sizeof host, 1);
+    CHECK(strcmp(host, "saveroot/x/y.txt") == 0);
+    path_map("D:\\..\\..\\etc\\passwd", host, sizeof host, 0);
+    CHECK(strcmp(host, "gameroot/etc/passwd") == 0);
+    snprintf(g_game_root, sizeof g_game_root, "%s", game);
+    snprintf(g_save_root, sizeof g_save_root, "%s", save);
+}
+
 int main(void) {
     if (memory_init() != 0) return 2;
     register_all_imports();
@@ -488,6 +507,7 @@ int main(void) {
     test_dsound();
     test_dinput();
     test_d3d8();
+    test_paths();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

@@ -258,6 +258,7 @@ Builds, the browser page, the repository and the learned-fix log contain no game
 - **Instruction tests**: small instruction sequences are translated and run, and their registers, flags and memory are compared with reference results from the Unicorn x86 engine (a test-only dependency). They check Property 1.
 - **C unit tests** for the runtime and Windows layer, built with emcc and run under Node.
 - **Test programs**: small Win32 programs built for these tests exercise the loader, imports, DirectDraw and Direct3D 8 end to end.
+- **WebAssembly tests**: the same programs run under Node.
 - **Game runs**: headless runs with scripted input and screenshots, driven by the porting agent.
 
 ## Dependencies

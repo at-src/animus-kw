@@ -4,7 +4,7 @@
 
 The engine ports a 32-bit Windows game to the browser in five stages: survey the executable, analyse it into functions, translate every function to C, compile the translation with the engine's runtime and Windows layer, and run it in a host. The game's own code runs as translated C on top of a reimplementation of the Windows and DirectX functions it calls; no CPU emulator runs at play time.
 
-The tools are a Python package (`tools/animus`). The runtime, the Windows layer and the hosts are C (gnu11). The same C builds three ways: a native binary for fast headless runs and debugging, WebAssembly under Node for headless runs, and WebAssembly for the browser page.
+The tools are a Python package (`tools/animus`). The runtime, the Windows layer and the hosts are C (gnu11). The engine is developed and built on Linux. The same C builds three ways: a native Linux binary for fast headless runs and debugging, WebAssembly under Node for headless runs, and WebAssembly for the browser page.
 
 The engine is general. Facts about one game (its executable's hash, the install path it expects, registry values, extra entry points, goals) live in that game's profile, never in engine code.
 
@@ -252,6 +252,7 @@ Builds, the browser page, the repository and the learned-fix log contain no game
 
 | Dependency | Use | Kind |
 |---|---|---|
+| Linux (x86-64) | development, build and test platform | build |
 | Python 3.10+ | tools | build |
 | Capstone | x86 decoding in the analyser | build |
 | Emscripten | C to WebAssembly | build |

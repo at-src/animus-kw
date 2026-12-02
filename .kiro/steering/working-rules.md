@@ -15,7 +15,7 @@ These rules apply to every session and every spec task in this workspace.
 ## One virtual environment
 
 - The project uses a single virtual environment at `.venv/`, created once at the start.
-- Every Python, pip and pytest command runs through it: `.venv/Scripts/python -m …` on Windows, `.venv/bin/python -m …` elsewhere.
+- Every Python, pip and pytest command runs through it: `.venv/bin/python -m …`.
 - Never install into the system Python and never upgrade the global pip.
 - Toolchains (Emscripten, Node helpers) go into `third_party/` through `animus setup`, never system-wide.
 

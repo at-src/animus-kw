@@ -16,7 +16,6 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 CANDIDATES = [
-    os.path.join(ROOT, ".venv", "Scripts", "python.exe"),
     os.path.join(ROOT, ".venv", "bin", "python"),
 ]
 

@@ -2,7 +2,7 @@
 
 ## Overview
 
-The plan builds the porting agent on top of the engine's tools: the command line, the diagnosis, goals, lookup, the fix loop, the Power and the self-improvement commands. Each task is tested with test programs built for the tests, so the loop works without a game. Every Python, pip and pytest command runs through the project environment: `.venv/Scripts/python -m …` on Windows, `.venv/bin/python -m …` elsewhere.
+The plan builds the porting agent on top of the engine's tools: the command line, the diagnosis, goals, lookup, the fix loop, the Power and the self-improvement commands. Each task is tested with test programs built for the tests, so the loop works without a game. Every Python, pip and pytest command runs through the project environment: `.venv/bin/python -m …`.
 
 ## Tasks
 

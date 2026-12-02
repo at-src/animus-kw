@@ -7,7 +7,7 @@ fileMatchPattern: ["tests/**", "pyproject.toml"]
 
 ## Tools and commands
 
-- pytest, run through the project environment: `.venv/Scripts/python -m pytest -q` (Windows) or `.venv/bin/python -m pytest -q`.
+- pytest, run through the project environment: `.venv/bin/python -m pytest -q`.
 - One `tests/test_<area>.py` per area. Helpers: `tests/pebuild.py` builds PE files from assembly, `tests/programs.py` holds whole test programs, `tests/difftest.py` compares instructions against the reference engine.
 - Tests that need a toolchain or a browser the machine does not have (Emscripten, Node, Chromium) skip with a reason. They run on a machine that has them before a part is called done.
 

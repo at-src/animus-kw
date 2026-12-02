@@ -4,6 +4,11 @@ inclusion: always
 
 # Tech
 
+## Platform
+
+- Animus is developed, built and tested on Linux (x86-64).
+- Players need no install: the browser build plays in current Chrome and Edge on any operating system.
+
 ## Languages
 
 - **Python 3.10 or newer** for the tools (`tools/animus/`). Runtime dependency: Capstone for decoding.
@@ -23,7 +28,7 @@ inclusion: always
 
 ## Toolchains
 
-- **Native:** an optional debug build with clang, when a native compiler exists.
+- **Native:** an optional Linux debug build with clang, when a native compiler exists.
 - **Node and browser:** Emscripten (`emcc`) with threads (`-pthread`, `PROXY_TO_PTHREAD` in the browser). The browser build needs cross-origin isolation, which `animus serve` sets.
 - `animus setup` installs Emscripten and the Node helpers into `third_party/`.
 

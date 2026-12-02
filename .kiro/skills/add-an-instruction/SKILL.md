@@ -34,7 +34,7 @@ Case("bt eax,ecx bit 31", "bt eax, ecx", {"eax": 0x80000000, "ecx": 31}, {}, "cf
 
 ## 4. Test
 
-Run `.venv/Scripts/python -m pytest -q tests/test_instructions.py -k <group>`. A mismatch prints the case, both register sets and both flag sets. Fix the translation until every case matches, then run the full instruction suite once.
+Run `.venv/bin/python -m pytest -q tests/test_instructions.py -k <group>`. A mismatch prints the case, both register sets and both flag sets. Fix the translation until every case matches, then run the full instruction suite once.
 
 ## 5. Record it
 

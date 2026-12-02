@@ -11,7 +11,7 @@ import sys
 
 RULES = [
     (r"(?<![\w./\\-])(pip3?|python3?|py)(\s+-m\s+pip)?\s+install\b",
-     "Install packages only through the project environment: .venv/Scripts/python -m pip install -U <package> (or .venv/bin/python on Linux and macOS)."),
+     "Install packages only through the project environment: .venv/bin/python -m pip install -U <package>."),
     (r"\bpip(3)?\s+install\b(?!.*\.venv)",
      "Install packages only through the project environment (.venv)."),
     (r"--upgrade\s+pip\b(?!.*\.venv)|-U\s+pip\b(?!.*\.venv)",

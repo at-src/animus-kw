@@ -2,7 +2,7 @@
 
 ## Overview
 
-The plan builds the engine in five phases: foundation (repository, PE reader, survey), analysis and translation, the runtime and Windows layer, graphics, sound and input, and the browser host with the first ported games. Each phase depends only on the phases before it. Every engine feature comes with a test that runs without a game. Every Python, pip and pytest command runs through the project environment: `.venv/Scripts/python -m …` on Windows, `.venv/bin/python -m …` elsewhere.
+The plan builds the engine in five phases: foundation (repository, PE reader, survey), analysis and translation, the runtime and Windows layer, graphics, sound and input, and the browser host with the first ported games. Each phase depends only on the phases before it. Every engine feature comes with a test that runs without a game. Every Python, pip and pytest command runs through the project environment: `.venv/bin/python -m …`.
 
 ## Tasks
 

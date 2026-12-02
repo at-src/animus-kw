@@ -158,6 +158,30 @@ def test_relocated_pointer_is_an_entry():
     assert orphan in a.functions
 
 
+def test_unrelocated_pointers_are_probed():
+    # Without relocations, a function named only by a table in .rdata or by an immediate
+    # is still found; a value that points into the middle of an instruction is not.
+    from pebuild import assemble
+    b = PEBuilder()
+    text_va = b.base + b.next_rva
+    body = ("push {cb:#x}\npop eax\nret\nint3\n"
+            "mov eax, 3\nret\nint3\n"      # in a table only
+            "mov eax, 0x12345678\nret\n")  # named by the immediate pushed above
+    probe = assemble(body.format(cb=text_va), text_va)
+    by_table = text_va + probe.index(b"\xb8\x03\x00\x00\x00")
+    by_imm = text_va + probe.index(b"\xb8\x78\x56\x34\x12")
+    code = body.format(cb=by_imm)
+    assert len(assemble(code, text_va)) == len(probe)
+    text = b.add_code(code)
+    b.set_entry(text)
+    b.add_section(".rdata", struct.pack("<II", by_table, by_imm + 2) + b"text", RDATA)
+    a = analyse_pe(PEFile(b.build()))
+    assert by_table in a.functions
+    assert by_imm in a.functions
+    assert by_imm + 2 not in a.functions
+    assert a.pointer_entries >= {by_table, by_imm}
+
+
 def test_extra_entry_from_profile():
     def src(va, iat):
         return """

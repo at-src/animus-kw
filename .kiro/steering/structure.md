@@ -12,7 +12,7 @@ animus/
 │   ├── cli.py               # entry point and subcommands
 │   ├── pe.py                # PE reader: headers, sections, imports, exports, relocations, TLS, version
 │   ├── survey.py            # `survey`: can this executable be ported (imports, graphics API, protection)
-│   ├── analyse.py           # `analyse`: functions, blocks, jump tables → image.json
+│   ├── analyse.py           # `analyse`: functions, blocks, jump tables, code pointers → image.json
 │   ├── x86/translate.py     # `translate`: one C function per guest function, and the dispatch table
 │   ├── build.py             # `build`: analyse, translate, compile for native, node or web
 │   ├── profile.py           # game profiles and goals (profiles/<id>/), machine-local paths (work/<id>/local.json)

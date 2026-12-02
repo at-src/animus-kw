@@ -47,6 +47,8 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
     - _Requirements: 2.5, 2.6_
   - [x] 4.5 `image.json` output and tests
     - _Requirements: 2.4_
+  - [x] 4.6 Code pointers in data and immediates, probed by decoding
+    - _Requirements: 2.1_
 
 - [x] 5. Translator core
   - [x] 5.1 `Cpu` state, memory macros, flags (`runtime/cpu.h`)

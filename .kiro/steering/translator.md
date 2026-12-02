@@ -30,6 +30,6 @@ fileMatchPattern: ["tools/animus/x86/**", "tools/animus/analyse.py", "runtime/cp
 
 ## The analyser
 
-- Entries: the image entry, TLS callbacks, exports, relocated code pointers, profile `extra_entries`, then direct call targets.
+- Entries: the image entry, TLS callbacks, exports, relocated code pointers, profile `extra_entries`, then direct call targets. After descent settles, code pointers in data and immediates are probed by decoding; a probe that meets an implausible instruction or the middle of decoded code is rejected.
 - A change to discovery is checked with a test program where the function is reachable only the new way, and one where a lookalike value must not be taken.
 - A real game that stops on `dispatch-miss` at a real function start is a discovery gap. Fix the analyser for the general case; a profile `extra_entries` value is a stopgap until then.

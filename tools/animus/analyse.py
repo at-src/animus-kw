@@ -2,7 +2,11 @@
 
 Discovery is recursive descent from a set of entry points: the image entry, TLS
 callbacks, exports, 32-bit relocated values that point into executable code, extra
-entries from the profile, and direct call and jump targets found while decoding. Each
+entries from the profile, and direct call and jump targets found while decoding. Images
+without relocations name many functions only by value (vtables, callback tables, window
+procedures), so once descent settles, immediates in decoded code and every 4-byte value
+in the non-code sections that lands in code are probed as further entries; a candidate
+is kept when its straight-line decode reaches a return or jump cleanly. Each
 function is split into basic blocks. A bounds-checked `jmp [table + reg*4]` is read as a
 jump table, and its targets become block starts.
 
@@ -12,6 +16,8 @@ The result is written as `image.json`, which the translator reads.
 from __future__ import annotations
 
 import json
+import re
+import struct
 from dataclasses import dataclass, field
 
 import capstone
@@ -34,6 +40,9 @@ _TERMINAL = {csx86.X86_INS_HLT, csx86.X86_INS_UD2, csx86.X86_INS_INT3}
 
 # Imports whose call does not return, so the block ends after the call.
 _NORETURN_IMPORTS = {"exitprocess", "exitthread", "abort", "_exit", "terminateprocess"}
+
+_BRACKETED = re.compile(r"\[[^\]]*\]")
+_HEX = re.compile(r"\b0x[0-9a-f]+\b")
 
 
 @dataclass
@@ -83,7 +92,7 @@ class DecodeError:
 
 
 class Analyser:
-    def __init__(self, pe: PEFile, extra_entries: list[int] | None = None):
+    def __init__(self, pe: PEFile, extra_entries: list[int] | None = None, scan_pointers: bool = True):
         if not pe.is_x86:
             raise ValueError("the analyser handles 32-bit x86 images only")
         self.pe = pe
@@ -97,6 +106,9 @@ class Analyser:
             for s in pe.sections if s.is_executable
         ]
         self._entries = self._seed_entries(extra_entries or [])
+        self._seen: set[int] = set()
+        self.scan_pointers = scan_pointers
+        self.pointer_entries: set[int] = set()
 
     # ------------------------------------------------------------ addressing
 
@@ -135,8 +147,21 @@ class Analyser:
     # --------------------------------------------------------------- decode
 
     def analyse(self) -> None:
-        work = list(self._entries)
-        seen: set[int] = set()
+        self._descend(list(self._entries))
+        if not self.scan_pointers:
+            return
+        # Function pointers that only data or an immediate names (vtables, callback and
+        # handler tables, window procedures passed by value). Each round can uncover more,
+        # since newly decoded code has immediates of its own.
+        for _ in range(8):
+            found = self._pointer_candidates()
+            if not found:
+                break
+            self.pointer_entries |= found
+            self._descend(sorted(found))
+
+    def _descend(self, work: list[int]) -> None:
+        seen = self._seen
         while work:
             start = work.pop()
             if start in seen or not self._is_exec(start):
@@ -240,6 +265,99 @@ class Analyser:
             block.terminator = "cond-jump"
             return True
         return False
+
+    # ------------------------------------------------------ pointer discovery
+
+    # Instructions that ordinary compiled user-mode code does not contain. A candidate
+    # whose straight-line decode meets one is data that happens to look like an address.
+    _IMPLAUSIBLE = {
+        "in", "out", "insb", "insw", "insd", "outsb", "outsw", "outsd", "hlt", "arpl", "bound",
+        "into", "cli", "sti", "iret", "iretd", "retf", "lds", "les", "lfs", "lgs", "lss", "aaa",
+        "aas", "aam", "aad", "daa", "das", "salc", "int1", "icebp", "lgdt", "lidt", "sgdt", "sidt",
+        "lldt", "sldt", "ltr", "str", "lmsw", "smsw", "invd", "wbinvd", "wrmsr", "rdmsr", "clts",
+        "ljmp", "lcall", "pushal", "popal", "enter", "xlatb", "wait", "cmc", "into",
+    }
+
+    def _covered(self) -> tuple[set[int], set[int]]:
+        """Addresses where decoded instructions start, and addresses inside them."""
+        starts: set[int] = set()
+        inside: set[int] = set()
+        for f in self.functions.values():
+            for b in f.blocks.values():
+                for ins in b.instructions:
+                    starts.add(ins.address)
+                    inside.update(range(ins.address + 1, ins.address + ins.size))
+        return starts, inside
+
+    def _pointer_candidates(self) -> set[int]:
+        starts, inside = self._covered()
+        raw: set[int] = set()
+        # Immediate operands of decoded code (not memory displacements, not branches).
+        for f in self.functions.values():
+            for b in f.blocks.values():
+                for ins in b.instructions:
+                    if ins.mnemonic.startswith(("j", "call", "loop")):
+                        continue
+                    for token in _HEX.findall(_BRACKETED.sub("", ins.op_str)):
+                        raw.add(int(token, 16))
+        # Every byte offset of the sections that are not code: struct arrays put
+        # pointers at unaligned offsets.
+        pe = self.pe
+        for s in pe.sections:
+            if s.is_executable or not s.raw_size:
+                continue
+            data = pe.read(s.virtual_address, min(s.raw_size, s.mapped_size))
+            for shift in range(4):
+                n = (len(data) - shift) // 4
+                if n <= 0:
+                    continue
+                raw.update(v for (v,) in struct.iter_unpack("<I", data[shift:shift + 4 * n]))
+        found = set()
+        claimed: set[int] = set()
+        # Lowest first: a real start comes before stray values that point into its body.
+        for va in sorted(raw):
+            if va in self._seen or va in starts or va in inside or va in claimed or not self._is_exec(va):
+                continue
+            body = self._probe(va, starts, inside)
+            if body is not None:
+                found.add(va)
+                claimed |= body
+        return found
+
+    def _probe(self, va: int, starts: set[int], inside: set[int]) -> set[int] | None:
+        """The interior addresses of straight-line code from `va` if it decodes cleanly to
+        a return or a jump without meeting an implausible instruction or the middle of
+        decoded code; otherwise None."""
+        zero_adds = 0
+        body: set[int] = set()
+        for i in range(512):
+            if i and (va in starts or va in self._seen):
+                return body
+            if va in inside or not self._is_exec(va):
+                return None
+            code = self._read(va, 16)
+            insns = list(self.md.disasm(code, va, count=1))
+            if not insns:
+                return None
+            ins = insns[0]
+            m = ins.mnemonic
+            if i == 0 and (m in ("int3", "nop") or code[0] == 0):
+                return None
+            if m in self._IMPLAUSIBLE:
+                return None
+            if m == "add" and code[:2] == b"\x00\x00":
+                zero_adds += 1
+                if zero_adds >= 2:
+                    return None
+            else:
+                zero_adds = 0
+            body.update(range(va + 1, va + ins.size))
+            if ins.id in _RET or ins.id in _UNCOND_JUMP:
+                return body
+            if ins.id in _TERMINAL:
+                return None
+            va = ins.address + ins.size
+        return None
 
     # ------------------------------------------------------------- operands
 
@@ -372,6 +490,7 @@ class Analyser:
                 for i in pe.imports
             ],
             "functions": functions,
+            "pointer_entries": sorted(self.pointer_entries),
             "errors": [{"address": e.address, "reason": e.reason} for e in self.errors],
         }
 

@@ -68,7 +68,8 @@ Decodes with Capstone (32-bit mode, detail on). Work list of entry points:
 2. exports,
 3. every relocated 32-bit value that points into an executable section and decodes as code,
 4. direct call targets found while decoding,
-5. extra entries from the profile.
+5. extra entries from the profile,
+6. once descent settles, immediates in decoded code and every 4-byte value (at any byte offset) in the non-code sections that lands in code outside decoded instructions; a candidate is kept when its straight-line decode reaches a return or a jump without an instruction user-mode code does not use. Images without relocations name vtable slots, callbacks and window procedures this way only.
 
 Each function is decoded block by block until every path ends in `ret`, an unconditional jump out of the function, or a tail call. A `jmp [table + reg*4]` preceded by a bounds check (`cmp reg, N` / `ja default`) is a jump table of N+1 entries; table entries become block starts. Bytes that fail to decode end the block with a recorded error.
 
@@ -166,6 +167,7 @@ DirectSound buffers live in guest memory; a mixer thread mixes playing buffers i
                  "jump_tables": [{"at": 0, "base": 0, "count": 0, "targets": []}],
                  "blocks": [{"start": 4198400, "end": 4198420, "terminator": "call", "successors": [4198420],
                              "instructions": [{"address": 4198400, "size": 1, "mnemonic": "push", "op_str": "ebp", "bytes": "55"}]}]}],
+  "pointer_entries": [],
   "errors": [{"address": 0, "reason": "cannot decode"}]
 }
 ```

@@ -36,16 +36,16 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
   - [x] 3.5 Tests for each verdict
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6_
 
-- [ ] 4. Analyser
-  - [ ] 4.1 Capstone decoding, basic blocks, recursive descent from entry, exports, TLS
+- [x] 4. Analyser
+  - [x] 4.1 Capstone decoding, basic blocks, recursive descent from entry, exports, TLS
     - _Requirements: 2.1, 2.3_
-  - [ ] 4.2 Relocated code pointers as entries
+  - [x] 4.2 Relocated code pointers as entries
     - _Requirements: 2.1_
-  - [ ] 4.3 Jump table recovery
+  - [x] 4.3 Jump table recovery
     - _Requirements: 2.2_
-  - [ ] 4.4 Profile extra entries, decode errors reported
+  - [x] 4.4 Profile extra entries, decode errors reported
     - _Requirements: 2.5, 2.6_
-  - [ ] 4.5 `image.json` output and tests
+  - [x] 4.5 `image.json` output and tests
     - _Requirements: 2.4_
 
 - [ ] 5. Translator core

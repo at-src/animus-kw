@@ -72,6 +72,8 @@ Decodes with Capstone (32-bit mode, detail on). Work list of entry points:
 
 Each function is decoded block by block until every path ends in `ret`, an unconditional jump out of the function, or a tail call. A `jmp [table + reg*4]` preceded by a bounds check (`cmp reg, N` / `ja default`) is a jump table of N+1 entries; table entries become block starts. Bytes that fail to decode end the block with a recorded error.
 
+Interface: `analyse_pe(pe, extra_entries) -> Analyser`, `write_image_json(path, out_path, extra_entries)`.
+
 ### Component 4: Translator (`tools/animus/x86/translate.py`)
 
 One C function per guest function:

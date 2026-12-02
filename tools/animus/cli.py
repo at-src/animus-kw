@@ -16,7 +16,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="print the report as JSON")
     p.set_defaults(run=_cmd_survey)
 
+    p = sub.add_parser("analyse", help="find functions in an executable and write image.json")
+    p.add_argument("exe", help="the game executable")
+    p.add_argument("-o", "--out", default="image.json", help="output path (default image.json)")
+    p.add_argument("--entry", action="append", type=lambda s: int(s, 0), default=[],
+                   help="an extra function entry point (repeatable); hex with 0x")
+    p.set_defaults(run=_cmd_analyse)
+
     return parser
+
+
+def _cmd_analyse(args) -> int:
+    from .analyse import write_image_json
+
+    data = write_image_json(args.exe, args.out, extra_entries=args.entry)
+    print(f"{len(data['functions'])} functions, {len(data['errors'])} decode errors -> {args.out}")
+    return 0
 
 
 def _cmd_survey(args) -> int:

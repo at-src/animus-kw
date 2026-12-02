@@ -1406,9 +1406,7 @@ static uint32_t res_find_entry(uint32_t root, uint32_t dir, uint32_t id_or_name)
     return 0;
 }
 
-const LoadedImage *image_by_base(uint32_t base);
-
-static uint32_t find_resource(uint32_t module, uint32_t name, uint32_t type) {
+uint32_t find_resource(uint32_t module, uint32_t name, uint32_t type) {
     const LoadedImage *img = image_by_base(module ? module : (image_main() ? image_main()->base : 0));
     if (!img) return 0;
     uint32_t nt = img->base + R32(img->base + 0x3c);
@@ -1429,6 +1427,13 @@ static uint32_t find_resource(uint32_t module, uint32_t name, uint32_t type) {
 WINAPI_FN(FindResourceA) { RET(3, find_resource(ARG(0), ARG(1), ARG(2))); }
 
 WINAPI_FN(FindResourceExA) { RET(4, find_resource(ARG(0), ARG(2), ARG(1))); }
+
+/* The data of a resource, for user32 and others: its guest address, or 0. */
+uint32_t resource_find(uint32_t module, uint32_t name, uint32_t type) {
+    uint32_t entry = find_resource(module, name, type);
+    const LoadedImage *img = image_by_base(module ? module : (image_main() ? image_main()->base : 0));
+    return entry && img ? img->base + R32(entry) : 0;
+}
 
 WINAPI_FN(LoadResource) {
     uint32_t hrsrc = ARG(1);

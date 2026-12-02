@@ -1,0 +1,317 @@
+/* Tests for the Windows layer, calling host functions the way guest code does: arguments on
+ * the guest stack, a return address, then the function at its thunk. Window procedures are
+ * host functions registered as thunks, so no guest code is needed. */
+#include <stdio.h>
+#include <string.h>
+
+#include "com.h"
+#include "display.h"
+#include "win32.h"
+
+const DispatchEntry g_dispatch_table[1] = { { 0, NULL } };
+const uint32_t g_dispatch_count = 0;
+
+void register_all_imports(void);
+int registry_load(const char *file);
+
+static int g_failures, g_checks;
+#define CHECK(cond) do { g_checks++; if (!(cond)) { g_failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+
+static Cpu *C;
+static uint64_t g_frames_shown;
+static uint8_t g_last_frame[640 * 480 * 4];
+static int g_last_w, g_last_h;
+
+void host_show_frame(const uint8_t *rgba, int w, int h, uint64_t frame) {
+    (void)frame;
+    g_frames_shown++;
+    g_last_w = w;
+    g_last_h = h;
+    if ((size_t)w * h * 4 <= sizeof g_last_frame) memcpy(g_last_frame, rgba, (size_t)w * h * 4);
+}
+void host_poll_input(void) {}
+int host_platform_init(int argc, char **argv) { (void)argc; (void)argv; return 0; }
+
+static uint32_t call(const char *dll, const char *name, int n, ...) {
+    HostFn fn = import_lookup(dll, name);
+    if (!fn) { printf("FAIL: no import %s!%s\n", dll, name); g_failures++; return 0; }
+    uint32_t args[16];
+    va_list ap;
+    va_start(ap, n);
+    for (int i = 0; i < n; i++) args[i] = va_arg(ap, uint32_t);
+    va_end(ap);
+    uint32_t t = thunk_register(fn, name);
+    uint32_t esp = C->esp;
+    uint32_t r = guest_call(C, t, n, args);
+    CHECK(C->esp == esp);
+    return r;
+}
+
+static uint32_t method(uint32_t obj, int index, int n, ...) {
+    uint32_t args[16];
+    args[0] = obj;
+    va_list ap;
+    va_start(ap, n);
+    for (int i = 0; i < n; i++) args[i + 1] = va_arg(ap, uint32_t);
+    va_end(ap);
+    uint32_t fn = R32(R32(obj) + 4u * (uint32_t)index);
+    return guest_call(C, fn, n + 1, args);
+}
+
+static uint32_t str(const char *s) { return guest_strdup(s); }
+static uint32_t buf(uint32_t n) { return heap_alloc(n, 1); }
+
+/* ------------------------------------------------------------------ windows and messages */
+
+static int g_creates, g_timers, g_custom, g_keys, g_paints;
+static uint32_t g_last_key;
+
+static void test_proc(Cpu *c) {
+    uint32_t msg = ARG(1), wp = ARG(2);
+    uint32_t r = 0;
+    if (msg == 0x0001) g_creates++;
+    else if (msg == 0x0081) r = 1;          /* WM_NCCREATE */
+    else if (msg == 0x0113) g_timers++;
+    else if (msg == 0x0400) { g_custom++; r = wp * 2; }
+    else if (msg == 0x0100) { g_keys++; g_last_key = wp; }
+    else if (msg == 0x000f) g_paints++;
+    RET(4, r);
+}
+
+static void test_windows(void) {
+    uint32_t wc = buf(40);
+    W32(wc + 4, thunk_register(test_proc, "test_proc"));
+    W32(wc + 36, str("TestClass"));
+    CHECK(call("user32.dll", "RegisterClassA", 1, wc) != 0);
+    uint32_t hwnd = call("user32.dll", "CreateWindowExA", 12, 0, str("TestClass"), str("Test"), 0x10000000u,
+                         0, 0, 320, 200, 0, 0, 0x400000, 0);
+    CHECK(hwnd != 0);
+    CHECK(g_creates == 1);
+    CHECK(call("user32.dll", "SendMessageA", 4, hwnd, 0x400, 21, 0) == 42);
+
+    uint32_t msg = buf(28);
+    call("user32.dll", "PostMessageA", 4, hwnd, 0x400, 1, 0);
+    CHECK(call("user32.dll", "PeekMessageA", 5, msg, 0, 0, 0, 1) == 1);
+    CHECK(R32(msg + 4) == 0x400);
+    call("user32.dll", "DispatchMessageA", 1, msg);
+    CHECK(g_custom == 2);
+
+    input_key(0x41, 1);
+    int got_key = 0;
+    for (int i = 0; i < 4; i++)
+        while (call("user32.dll", "PeekMessageA", 5, msg, 0, 0, 0, 1)) {
+            call("user32.dll", "DispatchMessageA", 1, msg);
+            if (g_keys) got_key = 1;
+        }
+    CHECK(got_key && g_last_key == 0x41);
+    CHECK(call("user32.dll", "GetAsyncKeyState", 1, 0x41) & 0x8000);
+    input_key(0x41, 0);
+
+    call("user32.dll", "SetTimer", 4, hwnd, 7, 1, 0);
+    for (int i = 0; i < 200 && !g_timers; i++) {
+        call("kernel32.dll", "Sleep", 1, 2);
+        while (call("user32.dll", "PeekMessageA", 5, msg, 0, 0, 0, 1)) call("user32.dll", "DispatchMessageA", 1, msg);
+    }
+    CHECK(g_timers > 0);
+    call("user32.dll", "KillTimer", 2, hwnd, 7);
+
+    uint32_t rect = buf(16);
+    call("user32.dll", "GetClientRect", 2, hwnd, rect);
+    CHECK(R32(rect + 8) == 320 && R32(rect + 12) == 200);
+    call("user32.dll", "SetWindowLongA", 3, hwnd, (uint32_t)-21, 0x1234);
+    CHECK(call("user32.dll", "GetWindowLongA", 2, hwnd, (uint32_t)-21) == 0x1234);
+    CHECK(call("user32.dll", "FindWindowA", 2, str("TestClass"), 0) == hwnd);
+
+    call("user32.dll", "PostQuitMessage", 1, 3);
+    CHECK(call("user32.dll", "GetMessageA", 4, msg, 0, 0, 0) == 0);
+    CHECK(R32(msg + 8) == 3);
+
+    uint32_t out = buf(64);
+    uint32_t fmt = str("%d-%s-%04x");
+    uint32_t sargs[3] = { 42, str("ok"), 0xbeef };
+    PUSH32(C, sargs[2]); PUSH32(C, sargs[1]); PUSH32(C, sargs[0]); PUSH32(C, fmt); PUSH32(C, out);
+    PUSH32(C, 0xfffffff0u);
+    HostFn wsp = import_lookup("user32.dll", "wsprintfA");
+    wsp(C);
+    C->esp += 20;
+    CHECK(strcmp((const char *)HP(out), "42-ok-beef") == 0);
+}
+
+/* ------------------------------------------------------------------ GDI */
+
+static uint32_t pixel32(uint32_t bits, int pitch, int x, int y) { return R32(bits + (uint32_t)(y * pitch + 4 * x)); }
+
+static void test_gdi(void) {
+    uint32_t dc = call("gdi32.dll", "CreateCompatibleDC", 1, 0);
+    CHECK(dc != 0);
+    uint32_t bmi = buf(44), bitsp = buf(4);
+    W32(bmi, 40); W32(bmi + 4, 64); W32(bmi + 8, (uint32_t)-16); W16(bmi + 12, 1); W16(bmi + 14, 32);
+    uint32_t bmp = call("gdi32.dll", "CreateDIBSection", 6, dc, bmi, 0, bitsp, 0, 0);
+    CHECK(bmp != 0);
+    uint32_t bits = R32(bitsp);
+    call("gdi32.dll", "SelectObject", 2, dc, bmp);
+
+    uint32_t rect = buf(16);
+    W32(rect, 0); W32(rect + 4, 0); W32(rect + 8, 64); W32(rect + 12, 16);
+    uint32_t red = call("gdi32.dll", "CreateSolidBrush", 1, 0x000000ff);
+    call("user32.dll", "FillRect", 3, dc, rect, red);
+    CHECK(pixel32(bits, 256, 10, 10) == 0x00ff0000u);
+
+    call("gdi32.dll", "SetBkMode", 2, dc, 1);
+    call("gdi32.dll", "SetTextColor", 2, dc, 0x00ffffff);
+    call("gdi32.dll", "TextOutA", 5, dc, 2, 2, str("Hi"), 2);
+    int white = 0;
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 20; x++) white += pixel32(bits, 256, x, y) == 0x00ffffffu;
+    CHECK(white > 10);
+
+    uint32_t size = buf(8);
+    call("gdi32.dll", "GetTextExtentPoint32A", 4, dc, str("abcd"), 4, size);
+    CHECK(R32(size) > 0 && R32(size + 4) > 0);
+
+    uint32_t dc2 = call("gdi32.dll", "CreateCompatibleDC", 1, 0);
+    uint32_t bitsp2 = buf(4);
+    uint32_t bmp2 = call("gdi32.dll", "CreateDIBSection", 6, dc2, bmi, 0, bitsp2, 0, 0);
+    call("gdi32.dll", "SelectObject", 2, dc2, bmp2);
+    call("gdi32.dll", "BitBlt", 9, dc2, 0, 0, 64, 16, dc, 0, 0, 0x00cc0020);
+    CHECK(memcmp(HP(R32(bitsp2)), HP(bits), 64 * 16 * 4) == 0);
+
+    /* An 8-bit DIB with a palette draws through the palette. */
+    uint32_t bmi8 = buf(40 + 1024), bitsp8 = buf(4);
+    W32(bmi8, 40); W32(bmi8 + 4, 8); W32(bmi8 + 8, (uint32_t)-8); W16(bmi8 + 12, 1); W16(bmi8 + 14, 8);
+    W32(bmi8 + 40 + 4 * 3, 0x0000ff00);   /* index 3 = green (RGBQUAD b, g, r) */
+    call("gdi32.dll", "CreateDIBSection", 6, dc, bmi8, 0, bitsp8, 0, 0);
+    memset(HP(R32(bitsp8)), 3, 64);
+    call("gdi32.dll", "StretchDIBits", 13, dc, 0, 0, 8, 8, 0, 0, 8, 8, R32(bitsp8), bmi8, 0, 0x00cc0020);
+    CHECK(pixel32(bits, 256, 4, 4) == 0x0000ff00u);
+}
+
+/* ------------------------------------------------------------------ registry */
+
+static void test_registry(void) {
+    FILE *f = fopen("animus_test_registry.txt", "w");
+    fprintf(f, "HKLM\\Software\\Test\\Game\\InstallPath=sz:C:\\Game\n");
+    fprintf(f, "HKLM\\Software\\Test\\Game\\Version=dword:0x105\n");
+    fclose(f);
+    CHECK(registry_load("animus_test_registry.txt") == 0);
+    remove("animus_test_registry.txt");
+    uint32_t key = buf(4);
+    CHECK(call("advapi32.dll", "RegOpenKeyExA", 5, 0x80000002u, str("Software\\Test\\Game"), 0, 0x20019, key) == 0);
+    uint32_t type = buf(4), data = buf(64), len = buf(4);
+    W32(len, 64);
+    CHECK(call("advapi32.dll", "RegQueryValueExA", 6, R32(key), str("InstallPath"), 0, type, data, len) == 0);
+    CHECK(R32(type) == 1 && strcmp((const char *)HP(data), "C:\\Game") == 0);
+    W32(len, 4);
+    CHECK(call("advapi32.dll", "RegQueryValueExA", 6, R32(key), str("Version"), 0, type, data, len) == 0);
+    CHECK(R32(type) == 4 && R32(data) == 0x105);
+    CHECK(call("advapi32.dll", "RegOpenKeyExA", 5, 0x80000002u, str("Software\\Missing"), 0, 0x20019, key) == 2);
+    CHECK(call("advapi32.dll", "RegCreateKeyExA", 9, 0x80000001u, str("Software\\New"), 0, 0, 0, 0, 0, key, 0) == 0);
+    W32(data, 77);
+    CHECK(call("advapi32.dll", "RegSetValueExA", 6, R32(key), str("V"), 0, 4, data, 4) == 0);
+    W32(data, 0);
+    W32(len, 4);
+    CHECK(call("advapi32.dll", "RegQueryValueExA", 6, R32(key), str("V"), 0, type, data, len) == 0 && R32(data) == 77);
+}
+
+/* ------------------------------------------------------------------ DirectDraw */
+
+static void test_ddraw(void) {
+    uint32_t pdd = buf(4);
+    CHECK(call("ddraw.dll", "DirectDrawCreate", 3, 0, pdd, 0) == 0);
+    uint32_t dd = R32(pdd);
+    CHECK(method(dd, 20, 2, 0x10010, 0x11) == 0);                 /* SetCooperativeLevel */
+    CHECK(method(dd, 21, 3, 640, 480, 8) == 0);                   /* SetDisplayMode (v1) */
+
+    uint32_t desc = buf(124);
+    W32(desc, 108);
+    W32(desc + 4, 0x1 | 0x20);                                    /* CAPS | BACKBUFFERCOUNT */
+    W32(desc + 20, 1);
+    W32(desc + 104, 0x200 | 0x8 | 0x10);                          /* PRIMARY | COMPLEX | FLIP */
+    uint32_t pprim = buf(4);
+    CHECK(method(dd, 6, 3, desc, pprim, 0) == 0);                 /* CreateSurface */
+    uint32_t prim = R32(pprim);
+    uint32_t caps = buf(16), pback = buf(4);
+    W32(caps, 0x4);                                               /* BACKBUFFER */
+    CHECK(method(prim, 12, 2, caps, pback) == 0);                 /* GetAttachedSurface */
+    uint32_t back = R32(pback);
+
+    uint32_t entries = buf(1024);
+    W32(entries + 4 * 5, 0x000000ff);                             /* index 5 = red (r, g, b, flags) */
+    W32(entries + 4 * 9, 0x0000ff00);                             /* index 9 = green */
+    uint32_t ppal = buf(4);
+    CHECK(method(dd, 5, 4, 0x44, entries, ppal, 0) == 0);          /* CreatePalette(8BIT|ALLOW256) */
+    CHECK(method(prim, 31, 1, R32(ppal)) == 0);                   /* SetPalette */
+
+    uint32_t ldesc = buf(124);
+    W32(ldesc, 108);
+    CHECK(method(back, 25, 4, 0, ldesc, 1, 0) == 0);              /* Lock */
+    uint32_t pixels = R32(ldesc + 36);
+    int32_t pitch = (int32_t)R32(ldesc + 16);
+    CHECK(pixels != 0 && pitch >= 640);
+    for (int y = 0; y < 480; y++) memset(HP(pixels + (uint32_t)(y * pitch)), 5, 640);
+    CHECK(method(back, 32, 1, 0) == 0);                           /* Unlock */
+    uint64_t before = g_frames_shown;
+    CHECK(method(prim, 11, 2, 0, 1) == 0);                        /* Flip */
+    CHECK(g_frames_shown == before + 1);
+    CHECK(g_last_w == 640 && g_last_h == 480);
+    CHECK(g_last_frame[0] == 255 && g_last_frame[1] == 0 && g_last_frame[2] == 0);
+
+    /* Colour fill and a colour-keyed BltFast from an offscreen surface. */
+    uint32_t odesc = buf(124);
+    W32(odesc, 108);
+    W32(odesc + 4, 0x1 | 0x2 | 0x4);
+    W32(odesc + 8, 8);
+    W32(odesc + 12, 8);
+    W32(odesc + 104, 0x40);                                       /* OFFSCREENPLAIN */
+    uint32_t poff = buf(4);
+    CHECK(method(dd, 6, 3, odesc, poff, 0) == 0);
+    uint32_t off = R32(poff);
+    uint32_t fx = buf(100);
+    W32(fx, 100);
+    W32(fx + 80, 9);
+    CHECK(method(off, 5, 5, 0, 0, 0, 0x400 | 0x1000000, fx) == 0); /* Blt COLORFILL */
+    uint32_t key = buf(8);
+    W32(key, 0); W32(key + 4, 0);
+    method(off, 29, 2, 0x8, key);                                 /* SetColorKey SRCBLT = 0 */
+    CHECK(method(back, 7, 5, 100, 100, off, 0, 1) == 0);          /* BltFast with SRCCOLORKEY */
+    W32(ldesc, 108);
+    method(back, 25, 4, 0, ldesc, 1, 0);
+    CHECK(R8(R32(ldesc + 36) + (uint32_t)(100 * (int32_t)R32(ldesc + 16) + 100)) == 9);
+    method(back, 32, 1, 0);
+
+    /* GDI text onto a DirectDraw surface. */
+    uint32_t pdc = buf(4);
+    CHECK(method(back, 17, 1, pdc) == 0);                         /* GetDC */
+    call("gdi32.dll", "SetBkMode", 2, R32(pdc), 1);
+    call("gdi32.dll", "SetTextColor", 2, R32(pdc), 0x0000ff00);   /* nearest palette entry: 9 */
+    call("gdi32.dll", "TextOutA", 5, R32(pdc), 10, 10, str("Menu"), 4);
+    CHECK(method(back, 26, 1, R32(pdc)) == 0);                    /* ReleaseDC */
+    W32(ldesc, 108);
+    method(back, 25, 4, 0, ldesc, 1, 0);
+    int green = 0;
+    for (int y = 10; y < 30; y++)
+        for (int x = 10; x < 60; x++) green += R8(R32(ldesc + 36) + (uint32_t)(y * (int32_t)R32(ldesc + 16) + x)) == 9;
+    CHECK(green > 10);
+    method(back, 32, 1, 0);
+
+    /* QueryInterface for IDirectDraw2 gives the five-argument SetDisplayMode. */
+    uint32_t iid = buf(16), pdd2 = buf(4);
+    guid_parse("B3A6F3E0-2B43-11CF-A2DE-00AA00B93356", HP(iid));
+    CHECK(method(dd, 0, 2, iid, pdd2) == 0);
+    CHECK(method(R32(pdd2), 21, 5, 800, 600, 16, 0, 0) == 0);
+    CHECK(g_screen.w == 800 && g_screen.bpp == 16);
+}
+
+int main(void) {
+    if (memory_init() != 0) return 2;
+    register_all_imports();
+    GuestThread *t = thread_create_record(0x100000);
+    t_self = t;
+    C = &t->cpu;
+    test_windows();
+    test_gdi();
+    test_registry();
+    test_ddraw();
+    printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures ? 1 : 0;
+}

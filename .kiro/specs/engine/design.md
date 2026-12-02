@@ -110,6 +110,8 @@ Interface: `program_from_analysis(pe, analyser) -> Program`, `translate_program(
 | `dispatch.h`, `dispatch.c` | Guest address → function lookup; thunk addresses → host functions; `runtime_fatal` with registers and guest stack |
 | `process.c` | Guest threads on host threads, the TIB with TLS slots and the exception chain head, host-to-guest calls (`guest_call`), handles, path mapping, the JSON-lines log, process exit |
 | `win32.h` | What every Windows-layer file shares: `WINAPI_FN`, `ARG`, `RET`, `RET_CDECL`, `TABLE`, `IMPORT` |
+| `com.h`, `com.c` | Host COM objects: vtables of thunks and host records |
+| `display.h`, `display.c` | The screen surface, frame presentation and the shared input state |
 
 **Host functions** are declared with one macro under their Windows name and listed in their file's import table:
 
@@ -123,11 +125,11 @@ TABLE(kernel32_imports, IMPORT(K32, GetTickCount), ...)
 
 ### Component 6: Windows layer (`win32/`)
 
-kernel32 (files, memory, threads, sync objects, time, environment, locale, modules), user32 (windows, messages, input state, timers, dialogs as needed), gdi32 (device contexts, fonts, text into 8- and 16-bit surfaces, palettes, bitmaps), advapi32 (registry from the profile), winmm (timers, wave out, MCI stubs), ole32 (CoInitialize, CoCreateInstance for the DirectX classes). File paths: the guest's drive and folder map onto the game folder, compared case-insensitively; writes go to a separate save folder layered over it.
+kernel32 (files, memory, threads, sync objects, time, environment, locale, modules, exceptions), user32 (windows, messages, input state, timers, the cursor, message boxes), gdi32 (device contexts, fonts, text into 8- and 16-bit surfaces, palettes, bitmaps, regions), and in `system.c` advapi32 (registry from the profile), winmm (timers, multimedia), ole32 (CoInitialize, CoCreateInstance for the DirectX classes), version, imm32 and shell32. File paths: the guest's drive and folder map onto the game folder, compared case-insensitively; writes go to a separate save folder layered over it.
 
-### Component 7: DirectDraw (`win32/ddraw/`)
+### Component 7: DirectDraw (`win32/ddraw.c`)
 
-Surfaces are byte buffers in guest memory (so `Lock` returns a guest pointer). Supports 8- and 16-bit formats, palettes, colour-keyed blits, flips, clippers and `GetDC` for GDI drawing. Each frame the presenter converts the primary surface to RGBA (through the palette for 8-bit) and hands it to the host display.
+Surfaces are byte buffers in guest memory, so `Lock` returns a guest pointer. Supports 8- and 16-bit formats, palettes, colour-keyed blits, flips, clippers and `GetDC` for GDI drawing. One vtable per interface family covers versions 1, 2, 4 and 7. Each frame the presenter converts the primary surface to RGBA (through the palette for 8-bit) and hands it to the host display.
 
 ### Component 8: Direct3D 8 (`win32/d3d8/`)
 
@@ -256,7 +258,7 @@ Builds, the browser page, the repository and the learned-fix log contain no game
 
 - **Unit tests** (pytest) for the PE reader, survey, analyser and translator, on PE files built for the tests from assembly (`tests/pebuild.py`).
 - **Instruction tests**: small instruction sequences are translated and run, and their registers, flags and memory are compared with reference results from the Unicorn x86 engine (a test-only dependency). They check Property 1.
-- **C unit tests** for the runtime and Windows layer, built with emcc and run under Node.
+- **C tests** for the runtime and Windows layer (`tests/c/win32_tests.c`), calling host functions the way guest code does.
 - **Test programs**: small Win32 programs built for these tests exercise the loader, imports, DirectDraw and Direct3D 8 end to end.
 - **WebAssembly tests**: the same programs run under Node.
 - **Game runs**: headless runs with scripted input and screenshots, driven by the porting agent.

@@ -95,34 +95,34 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
   - [x] 8.7 JSON-lines log
     - _Requirements: 5.5_
 
-- [ ] 9. Headless host
-  - [ ] 9.1 Node runner: frames, seconds, log file
+- [x] 9. Headless host
+  - [x] 9.1 Node runner: frames, seconds, log file
     - _Requirements: 10.1, 10.4, 10.5_
-  - [ ] 9.2 Scripted input
+  - [x] 9.2 Scripted input
     - _Requirements: 10.2_
-  - [ ] 9.3 Screenshots of presented frames
+  - [x] 9.3 Screenshots of presented frames
     - _Requirements: 10.3_
 
 - [ ] 10. Windows layer
   - [x] 10.1 kernel32: files with case-insensitive mapping and save overlay, memory, sync objects, time, environment, modules
     - _Requirements: 5.1, 5.2_
-  - [ ] 10.2 user32: windows, message queue, input state, timers
+  - [x] 10.2 user32: windows, message queue, input state, timers
     - _Requirements: 5.1, 5.4_
-  - [ ] 10.3 gdi32: DCs, fonts, text, palettes, bitmaps
+  - [x] 10.3 gdi32: DCs, fonts, text, palettes, bitmaps
     - _Requirements: 5.1_
-  - [ ] 10.4 advapi32 registry from the profile; winmm; ole32
+  - [x] 10.4 advapi32 registry from the profile; winmm; ole32
     - _Requirements: 5.1, 5.3_
   - [ ] 10.5 Test programs for loader, files, messages and GDI
     - _Requirements: 5.1, 5.2, 5.3, 5.4_
 
-- [ ] 11. DirectDraw
-  - [ ] 11.1 IDirectDraw, surfaces, palettes, clippers
+- [x] 11. DirectDraw
+  - [x] 11.1 IDirectDraw, surfaces, palettes, clippers
     - _Requirements: 6.1_
-  - [ ] 11.2 Lock, colour-keyed blits, flips, GetDC
+  - [x] 11.2 Lock, colour-keyed blits, flips, GetDC
     - _Requirements: 6.2, 6.3_
-  - [ ] 11.3 Presenter: primary surface to RGBA, to the host display
+  - [x] 11.3 Presenter: primary surface to RGBA, to the host display
     - _Requirements: 6.4_
-  - [ ] 11.4 DirectDraw test program
+  - [x] 11.4 DirectDraw test program
     - _Requirements: 6.1, 6.2, 6.3, 6.4_
 
 - [ ] 12. Direct3D 8

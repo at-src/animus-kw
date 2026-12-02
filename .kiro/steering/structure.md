@@ -21,10 +21,13 @@ animus/
 │   ├── memory.c             # the guest address space: arena, heap, page allocations, fixed areas
 │   ├── loader.c             # PE images into guest memory, imports bound to host functions
 │   ├── process.c            # threads, the TIB, host-to-guest calls, handles, paths, logging, exit
-│   └── win32.h              # what every Windows-layer file shares (WINAPI_FN, ARG, RET, TABLE)
+│   ├── win32.h              # what every Windows-layer file shares (WINAPI_FN, ARG, RET, TABLE)
+│   ├── com.h, com.c         # host COM objects: vtables of thunks
+│   └── display.h, display.c # the screen surface, frame presentation, shared input state
 ├── win32/                   # the Windows and DirectX layer, one file per DLL or API family
 │   ├── kernel32.c, user32.c, gdi32.c, system.c
 │   ├── ddraw.c, dsound.c, dinput.c, d3d8.c
+│   ├── font5x7.h            # the GDI fallback font
 │   └── registry.c           # every import table and COM class, registered by name
 ├── host/                    # process start and the hosts
 │   ├── main.c               # shared start: options, loading, the entry point

@@ -20,7 +20,8 @@ inclusion: always
 
 ## Protection is reported, not removed
 
-- The survey reports copy protection, packers and disc checks. A protected executable is a stop: Animus does not crack, unpack or patch around protection, and no fix or profile records a way to do so.
+- The survey reports copy protection, packers and disc checks. Animus never cracks, decrypts, unpacks or patches around protection, and no fix or profile records a way to do so.
+- An executable whose code is encrypted or packed, or that calls a protection DLL, is a stop. Markers left in a file whose code is readable as supplied are reported, and the port goes ahead.
 - A game that checks for its disc is given the disc's files through the normal path mapping when the user has them. Nothing fakes a check the user cannot pass.
 
 ## Guest code and game data are untrusted

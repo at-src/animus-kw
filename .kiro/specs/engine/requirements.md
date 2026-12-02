@@ -26,9 +26,10 @@ The engine is general: nothing in the engine names a specific game. Everything t
 1. WHEN the user points the survey at a folder or an executable, THE survey SHALL report, for every PE file found, its architecture, image base, entry point and section list.
 2. THE survey SHALL list every imported DLL and function, and mark which ones the host already implements.
 3. THE survey SHALL identify the graphics API the executable uses (DirectDraw, Direct3D versions 3 to 9, OpenGL, or none).
-4. IF the executable is 64-bit, packed, or carries a known copy-protection or DRM signature, THEN THE survey SHALL report a STOP verdict and the reason.
+4. IF the executable is 64-bit, packed, or its code is encrypted or checked at run time by copy protection or DRM, THEN THE survey SHALL report a STOP verdict and the reason.
 5. THE survey SHALL report a GO, HARD or STOP verdict for every executable.
 6. THE survey SHALL run without network access and without modifying any game file.
+7. WHEN an executable carries protection markers but its code is readable as supplied, THE survey SHALL report the markers and SHALL NOT stop on them.
 
 ### Requirement 2: Analyse the executable
 

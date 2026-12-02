@@ -30,7 +30,7 @@ Animus ships with a porting agent, packaged in `power/`. Given a game folder, th
 
 - 32-bit x86 PE executables written for Windows 95 to XP.
 - GDI, DirectDraw, Direct3D 8 and earlier, DirectSound and DirectInput.
-- Executables without copy protection or packing. The survey reports protection; Animus does not remove it.
+- Executables whose code is readable as supplied. The survey reports protection; Animus never removes or bypasses it.
 
 ## Principles
 

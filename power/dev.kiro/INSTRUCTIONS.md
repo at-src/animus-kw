@@ -12,7 +12,7 @@ engineering and report progress in plain words.
 ## Before you start
 
 - The game must be the user's own copy. Never download game files.
-- Never remove or bypass copy protection. If the survey reports protection, stop and say so.
+- Never remove or bypass copy protection. If the survey stops on protection, stop and say so.
 - Game files, translations and builds stay out of version control. The repository's
   `.gitignore` already handles this; do not change that.
 - Engine code never names a game. Anything specific to one game goes in its profile.

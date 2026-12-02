@@ -50,11 +50,23 @@ def test_hard_for_d3d9(tmp_path):
     assert r.verdict == "HARD" and r.graphics == "Direct3D 9"
 
 
-def test_stop_for_protection_section(tmp_path):
+def test_protection_markers_with_readable_code(tmp_path):
+    # engine 1.4: a section name left behind by protection, over code that is readable as
+    # supplied, is reported but does not stop the port.
     exe = write_exe(tmp_path, "g.exe", {"kernel32.dll": ["ExitProcess"]}, sections=[(".securom", b"\x90" * 16)])
     r = survey_file(exe, REGISTRY)
-    assert r.verdict == "STOP"
+    assert r.verdict == "GO"
     assert any("SecuROM" in p for p in r.protection)
+    assert any("readable as supplied" in reason for reason in r.reasons)
+
+
+def test_stop_for_protection_section_over_encrypted_code(tmp_path):
+    # engine 1.4: the same marker over encrypted code stops the port.
+    noise = bytes((i * 2654435761 >> 13) & 0xFF for i in range(65536))
+    exe = write_exe(tmp_path, "g.exe", {"kernel32.dll": ["ExitProcess"]}, sections=[(".securom", noise)])
+    r = survey_file(exe, REGISTRY)
+    assert r.verdict == "STOP"
+    assert any("SecuROM" in p for p in r.protection) and any("entropy" in p for p in r.protection)
 
 
 def test_stop_for_protection_import(tmp_path):

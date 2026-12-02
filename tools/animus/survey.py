@@ -159,10 +159,12 @@ def survey_file(path: str, registry: dict[str, set[str]] | None = None) -> ExeRe
     if not pe.is_x86:
         stop.append(f"{report.machine} {'PE32+' if not pe.is_pe32 else 'PE32'} executable: only 32-bit x86 is supported")
 
+    markers: list[str] = []   # left behind in the file; the code itself is readable
+    active: list[str] = []    # the code is encrypted or packed, or calls a protection DLL
     for s in pe.sections:
         hit = PROTECTION_SECTIONS.get(s.name.lower())
         if hit:
-            report.protection.append(f"{hit} (section {s.name})")
+            markers.append(f"{hit} (section {s.name})")
     try:
         imports = pe.imports
     except PEError as e:
@@ -171,17 +173,17 @@ def survey_file(path: str, registry: dict[str, set[str]] | None = None) -> ExeRe
     dlls = {i.dll for i in imports}
     for dll in sorted(dlls):
         if dll in PROTECTION_IMPORTS:
-            report.protection.append(f"{PROTECTION_IMPORTS[dll]} (imports {dll})")
+            active.append(f"{PROTECTION_IMPORTS[dll]} (imports {dll})")
     for needle, name in PROTECTION_STRINGS.items():
         if needle in pe.data:
-            report.protection.append(f"{name} (signature string)")
+            markers.append(f"{name} (signature string)")
     code = [s for s in pe.sections if s.is_executable and s.raw_size]
     if code and max(s.entropy for s in code) > PACKED_ENTROPY:
-        report.protection.append(
-            f"packed or encrypted code (entropy {max(s.entropy for s in code):.2f} bits/byte)")
+        active.append(f"packed or encrypted code (entropy {max(s.entropy for s in code):.2f} bits/byte)")
     if pe.is_x86 and code and len(imports) <= 4 and pe.size_of_image > 0x100000:
-        report.protection.append(f"almost no imports ({len(imports)}) in a large image: likely packed")
-    if report.protection:
+        active.append(f"almost no imports ({len(imports)}) in a large image: likely packed")
+    report.protection = active + markers
+    if active:
         stop.append("copy protection or packing found: " + "; ".join(report.protection))
 
     all_dlls = dlls | _runtime_dlls(pe.data)
@@ -212,6 +214,8 @@ def survey_file(path: str, registry: dict[str, set[str]] | None = None) -> ExeRe
     else:
         report.verdict = "GO"
         report.reasons = [f"32-bit x86, no protection found, graphics: {report.graphics}"]
+    if markers and not stop:
+        report.reasons.append("protection markers found, but the code is readable as supplied: " + "; ".join(markers))
     return report
 
 

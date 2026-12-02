@@ -56,7 +56,8 @@ Verdict rules:
 | Condition | Verdict |
 |---|---|
 | Not PE32 (64-bit or not x86) | STOP |
-| Known protection section or import, or a code section with entropy above 7.2 | STOP |
+| A code section with entropy above 7.2, almost no imports in a large image, or an import of a protection DLL | STOP |
+| Protection section names or signature strings over readable code | reported; the verdict comes from the other rules |
 | DirectDraw, Direct3D 3-8, or no graphics | GO |
 | Direct3D 9, OpenGL, Glide | HARD |
 

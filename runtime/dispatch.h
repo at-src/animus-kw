@@ -24,4 +24,9 @@ GuestFn dispatch_lookup(uint32_t addr);
  * (tests, the headless host), control returns there; otherwise the process exits. */
 void runtime_fatal(Cpu *c, const char *kind, uint32_t addr, const char *detail);
 
+/* Bracket a structured-exception handler call, so a dispatch miss inside it is reported as
+ * the handler continuing at an except block. */
+void seh_active_enter(void);
+void seh_active_leave(void);
+
 #endif

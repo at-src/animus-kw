@@ -26,9 +26,9 @@ Method order in a vtable is fixed by the interface; never reorder.
 
 Code jumped or called to an address the analyser did not find as a function start.
 
-- If the target is real code that is only reached through a pointer, add it to the
-  profile's `[analysis] extra_entries` for now, and improve the analyser so it finds such
-  entries on its own (for example a table of code pointers it does not read yet).
+- If the target is real code that is only reached through a pointer, the analyser's
+  pointer probe rejected or missed it. Add it to the profile's `[analysis] extra_entries`
+  for now, and improve the probe so it finds such entries on its own.
 - If the target is inside a function (a jump into the middle), the analyser split a
   function wrongly or missed a jump table. Look at the code around the address with
   `animus analyse` output (`work/<id>/build/gen/image.json`).
@@ -45,6 +45,12 @@ The guest stack in the diagnosis lists return addresses, newest first. Usually a
 function returned something the game did not expect (a NULL pointer, a short buffer, a
 wrong size field). Find the last host call before the crash in the log and check its
 output against the documented behaviour.
+
+A `raise-exception` crash means the game raised an exception (the `exception` event has
+the code) and no frame on its fs:[0] chain handled it. Look for the failing call just
+before the raise. An `seh-continue` crash means a handler took the exception and tried to
+continue at an except block inside the function that registered the frame; the
+translation needs a landing point for that function at the target address.
 
 ## early-exit
 

@@ -97,3 +97,101 @@ def gdi_window_exe(path, seconds_ms=3000):
     data[0xc0:0xcd] = b"Hello, Animus\0"[:13]
     b.add_section(".data", bytes(data), DATA)
     path.write_bytes(b.build())
+
+
+def seh_exe(path, unhandled=False):
+    """Registers two exception frames, raises, unwinds to the outer frame and exits with
+    code 5 when every step behaved; another code names the failed step. With `unhandled`
+    the frames are popped first and the raise reaches no handler."""
+    b = PEBuilder()
+    iat = b.add_imports({"kernel32.dll": ["ExitProcess", "RaiseException", "RtlUnwind"]})
+    data_va = b.base + b.next_rva + 0x1000
+    inner_count, outer_count, inner_flags = data_va, data_va + 4, data_va + 8
+    k = lambda n: f"{iat[('kernel32.dll', n)]:#x}"
+    pop_all = """
+            mov eax, dword ptr [esp]
+            mov eax, dword ptr [eax]
+            mov dword ptr fs:[0], eax
+    """ if unhandled else ""
+
+    from pebuild import assemble
+    inner_src = f"""
+            mov eax, dword ptr [esp+4]
+            mov eax, dword ptr [eax+4]
+            mov dword ptr [{inner_flags:#x}], eax
+            inc dword ptr [{inner_count:#x}]
+            mov eax, 1
+            ret
+    """
+    outer_src = f"""
+            mov eax, dword ptr [esp+4]
+            cmp dword ptr [eax], 0xe0000001
+            jne outer_skip
+            inc dword ptr [{outer_count:#x}]
+            xor eax, eax
+            ret
+        outer_skip:
+            mov eax, 1
+            ret
+    """
+    handlers_len = []
+
+    def code(va):
+        # The handlers come first, so their addresses are known to the pushes below.
+        inner = va
+        outer = inner + len(assemble(inner_src, inner))
+        main = outer + len(assemble(outer_src, outer))
+        handlers_len.append(main - va)
+        return inner_src + outer_src + f"""
+            push {outer:#x}
+            push dword ptr fs:[0]
+            mov dword ptr fs:[0], esp
+            mov esi, esp
+            push {inner:#x}
+            push dword ptr fs:[0]
+            mov dword ptr fs:[0], esp
+            {pop_all}
+            push 0
+            push 0
+            push 0
+            push 0xe0000001
+            call dword ptr [{k('RaiseException')}]
+            cmp dword ptr [{inner_count:#x}], 1
+            jne fail1
+            cmp dword ptr [{outer_count:#x}], 1
+            jne fail2
+            push 0x55
+            push 0
+            push 0
+            push esi
+            call dword ptr [{k('RtlUnwind')}]
+            cmp eax, 0x55
+            jne fail3
+            cmp dword ptr fs:[0], esi
+            jne fail3
+            cmp dword ptr [{inner_count:#x}], 2
+            jne fail4
+            test dword ptr [{inner_flags:#x}], 2
+            je fail4
+            mov eax, dword ptr [esi]
+            mov dword ptr fs:[0], eax
+            add esp, 16
+            push 5
+            call dword ptr [{k('ExitProcess')}]
+        fail1:
+            push 11
+            call dword ptr [{k('ExitProcess')}]
+        fail2:
+            push 12
+            call dword ptr [{k('ExitProcess')}]
+        fail3:
+            push 13
+            call dword ptr [{k('ExitProcess')}]
+        fail4:
+            push 14
+            call dword ptr [{k('ExitProcess')}]
+        """
+
+    b.set_entry(b.add_code(code) + handlers_len[0])
+    b.add_section(".data", bytes(0x100), DATA)
+    path.write_bytes(b.build())

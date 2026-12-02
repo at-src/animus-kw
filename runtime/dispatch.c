@@ -87,6 +87,12 @@ void runtime_fatal(Cpu *c, const char *kind, uint32_t addr, const char *detail) 
     exit(3);
 }
 
+/* Nonzero while a structured-exception handler runs: a call that misses the dispatch table
+ * then is the handler continuing inside the function that registered its frame. */
+static _Thread_local int t_seh_active;
+void seh_active_enter(void) { t_seh_active++; }
+void seh_active_leave(void) { t_seh_active--; }
+
 void call_indirect(Cpu *c, uint32_t target) {
     if (is_thunk(target)) {
         g_current_thunk = target;
@@ -97,7 +103,7 @@ void call_indirect(Cpu *c, uint32_t target) {
     if (!fn) {
         char caller[16];
         snprintf(caller, sizeof caller, "%u", R32(c->esp));
-        runtime_fatal(c, "dispatch-miss", target, caller);
+        runtime_fatal(c, t_seh_active ? "seh-continue" : "dispatch-miss", target, caller);
         return;
     }
     fn(c);
@@ -113,7 +119,7 @@ void jump_indirect(Cpu *c, uint32_t target, uint32_t from) {
     if (!fn) {
         char caller[16];
         snprintf(caller, sizeof caller, "%u", from);
-        runtime_fatal(c, "dispatch-miss", target, caller);
+        runtime_fatal(c, t_seh_active ? "seh-continue" : "dispatch-miss", target, caller);
         return;
     }
     fn(c);

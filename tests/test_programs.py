@@ -4,7 +4,7 @@ match what the program drew."""
 import subprocess
 
 from animus.build import build
-from programs import gdi_window_exe
+from programs import gdi_window_exe, seh_exe
 
 
 def read_ppm(path):
@@ -31,3 +31,19 @@ def test_gdi_window_presents_frames(tmp_path):
     assert px[(100 * w + 200) * 3:(100 * w + 200) * 3 + 3] == bytes([0x20, 0x40, 0xc0])
     yellow = sum(1 for i in range(0, len(px), 3) if px[i:i + 3] == b"\xff\xff\x00")
     assert yellow > 50
+
+
+def test_structured_exceptions(tmp_path):
+    game = tmp_path / "game"
+    game.mkdir()
+    seh_exe(game / "seh.exe")
+    seh_exe(game / "lost.exe", unhandled=True)
+    def run(exe):
+        binary, _ = build(str(game / exe), str(tmp_path / exe.replace(".", "_")), "native")
+        return subprocess.run([str(binary), "--game", str(game), "--exe", exe, "--save", str(tmp_path / "save")],
+                              capture_output=True, timeout=60)
+    r = run("seh.exe")
+    assert r.returncode == 5, r.stderr[-2000:]
+    r = run("lost.exe")
+    assert r.returncode == 3
+    assert b'"kind":"raise-exception"' in r.stderr and b"not handled" in r.stderr

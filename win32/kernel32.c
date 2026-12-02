@@ -145,7 +145,14 @@ WINAPI_FN(IsBadWritePtr) { RET(2, ARG(0) == 0 || ARG(0) >= g_mem_size); }
 WINAPI_FN(IsBadCodePtr) { RET(1, ARG(0) == 0); }
 WINAPI_FN(IsBadStringPtrA) { RET(2, ARG(0) == 0 || ARG(0) >= g_mem_size); }
 WINAPI_FN(SetErrorMode) { RET(1, 0); }
-WINAPI_FN(SetUnhandledExceptionFilter) { RET(1, 0); }
+
+/* The top-level filter the guest installs; consulted when no frame handles a raise. */
+static uint32_t g_unhandled_filter;
+WINAPI_FN(SetUnhandledExceptionFilter) {
+    uint32_t prev = g_unhandled_filter;
+    g_unhandled_filter = ARG(0);
+    RET(1, prev);
+}
 WINAPI_FN(UnhandledExceptionFilter) { RET(1, 0); }
 WINAPI_FN(SetHandleCount) { RET(1, ARG(0)); }
 WINAPI_FN(IsProcessorFeaturePresent) { RET(1, 0); }
@@ -1729,16 +1736,119 @@ WINAPI_FN(WritePrivateProfileStringA) {
     RET(4, 1);
 }
 
-/* ------------------------------------------------------------------ exceptions */
+/* ------------------------------------------------------------------ exceptions
+ *
+ * Structured exceptions over the guest's own frame chain at fs:[0]: each registration is
+ * { next, handler }, ending at 0xffffffff. RaiseException builds an EXCEPTION_RECORD and a
+ * CONTEXT below the raiser's stack and offers them to each handler, called as guest code,
+ * cdecl, with (record, registration, context, dispatcher context).
+ * ExceptionContinueExecution returns from the raise; ExceptionContinueSearch moves on to
+ * the next frame. A handler that takes the exception calls RtlUnwind, which calls every
+ * frame above the target again with the unwinding flag and pops it, and then continues at
+ * its except block inside the function that registered the frame. A translated function
+ * cannot be entered in the middle, so that jump stops as an "seh-continue" fatal with the
+ * target, until the translation gives such functions a landing point. */
+
+#define EXC_CONTINUE_EXECUTION 0
+#define EXC_CONTINUE_SEARCH 1
+#define EXC_UNWINDING 2u
+#define EXC_EXIT_UNWIND 4u
+#define EXC_NONCONTINUABLE 1u
+#define STATUS_UNWIND 0xc0000027u
+#define EXC_RECORD_SIZE 80u
+#define CONTEXT_SIZE 0x2ccu
+#define SEH_END 0xffffffffu
+
+/* Calls a guest handler with every register but eax kept, as the system dispatcher does. */
+static uint32_t seh_call(Cpu *c, uint32_t handler, uint32_t record, uint32_t reg, uint32_t ctx) {
+    uint32_t ebx = c->ebx, esi = c->esi, edi = c->edi, ebp = c->ebp, ecx = c->ecx, edx = c->edx;
+    uint32_t args[4] = { record, reg, ctx, 0 };
+    seh_active_enter();
+    uint32_t r = guest_call(c, handler, 4, args);
+    seh_active_leave();
+    c->ebx = ebx, c->esi = esi, c->edi = edi, c->ebp = ebp, c->ecx = ecx, c->edx = edx;
+    return r;
+}
+
+/* Lowers ESP past a record and a context, fills them, and returns the record address. */
+static uint32_t seh_records(Cpu *c, uint32_t code, uint32_t flags, uint32_t n, uint32_t args,
+                            uint32_t at, uint32_t *ctx_out) {
+    uint32_t esp = c->esp;
+    c->esp = (c->esp - (EXC_RECORD_SIZE + CONTEXT_SIZE + 64)) & ~15u;
+    uint32_t er = c->esp, ctx = er + EXC_RECORD_SIZE;
+    memset(HP(er), 0, EXC_RECORD_SIZE + CONTEXT_SIZE);
+    if (n > 15) n = 15;
+    W32(er + 0, code);
+    W32(er + 4, flags);
+    W32(er + 12, at);
+    W32(er + 16, n);
+    for (uint32_t i = 0; args && i < n; i++) W32(er + 20 + 4 * i, R32(args + 4 * i));
+    W32(ctx + 0x00, 0x00010007u);           /* CONTEXT_i386 | CONTROL | INTEGER | SEGMENTS */
+    W32(ctx + 0x9c, c->edi); W32(ctx + 0xa0, c->esi); W32(ctx + 0xa4, c->ebx);
+    W32(ctx + 0xa8, c->edx); W32(ctx + 0xac, c->ecx); W32(ctx + 0xb0, c->eax);
+    W32(ctx + 0xb4, c->ebp); W32(ctx + 0xb8, at);     W32(ctx + 0xc4, esp);
+    W32(ctx + 0xc0, get_eflags(c));
+    *ctx_out = ctx;
+    return er;
+}
 
 WINAPI_FN(RaiseException) {
-    char detail[64];
-    snprintf(detail, sizeof detail, "code %08x", ARG(0));
-    runtime_fatal(c, "raise-exception", R32(c->esp), detail);
+    uint32_t code = ARG(0), flags = ARG(1) & EXC_NONCONTINUABLE, n = ARG(2), args = ARG(3);
+    uint32_t ret_addr = R32(c->esp);
+    uint32_t esp = c->esp, ctx;
+    uint32_t er = seh_records(c, code, flags, n, args, ret_addr, &ctx);
+    char detail[96];
+    log_event("exception", "{\"code\":%u,\"at\":%u}", code, ret_addr);
+    for (uint32_t reg = R32(c->fs_base); reg && reg != SEH_END; reg = R32(reg)) {
+        uint32_t r = seh_call(c, R32(reg + 4), er, reg, ctx);
+        if (r == EXC_CONTINUE_EXECUTION) {
+            if (flags & EXC_NONCONTINUABLE) {
+                c->esp = esp;
+                snprintf(detail, sizeof detail, "code %08x continued after a noncontinuable raise", code);
+                runtime_fatal(c, "raise-exception", ret_addr, detail);
+            }
+            c->esp = esp;
+            RET(4, 0);
+        }
+    }
+    if (g_unhandled_filter) {
+        uint32_t ptrs = (er - 8) & ~3u;
+        W32(ptrs, er);
+        W32(ptrs + 4, ctx);
+        uint32_t r = guest_call(c, g_unhandled_filter, 1, &ptrs);
+        if (r == 0xffffffffu && !(flags & EXC_NONCONTINUABLE)) {   /* EXCEPTION_CONTINUE_EXECUTION */
+            c->esp = esp;
+            RET(4, 0);
+        }
+    }
+    c->esp = esp;
+    snprintf(detail, sizeof detail, "code %08x not handled", code);
+    runtime_fatal(c, "raise-exception", ret_addr, detail);
     RET(4, 0);
 }
 
-WINAPI_FN(RtlUnwind) { RET(4, 0); }
+WINAPI_FN(RtlUnwind) {
+    uint32_t target = ARG(0), record = ARG(2), retval = ARG(3);
+    uint32_t esp = c->esp, ctx;
+    uint32_t flags = EXC_UNWINDING | (target ? 0 : EXC_EXIT_UNWIND);
+    uint32_t er = seh_records(c, record ? R32(record) : STATUS_UNWIND, 0, 0, 0, R32(c->esp), &ctx);
+    if (record) {
+        memcpy(HP(er), HP(record), EXC_RECORD_SIZE);
+        W32(er + 4, R32(er + 4) | flags);
+        W32(record + 4, R32(record + 4) | flags);
+    } else {
+        W32(er + 4, flags);
+    }
+    uint32_t reg = R32(c->fs_base);
+    while (reg && reg != SEH_END && reg != target) {
+        seh_call(c, R32(reg + 4), record ? record : er, reg, ctx);
+        reg = R32(reg);
+        W32(c->fs_base, reg);
+    }
+    c->esp = esp;
+    c->eax = retval;
+    RET(4, retval);
+}
 
 /* ------------------------------------------------------------------ console */
 

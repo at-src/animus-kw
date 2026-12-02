@@ -79,7 +79,7 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
   - [x] 7.2 `animus build`: parallel emcc compile, web and node outputs
     - _Requirements: 9.2, 10.1_
 
-- [ ] 8. Runtime
+- [x] 8. Runtime
   - [x] 8.1 Guest arena, loader, relocations, IAT thunks
     - _Requirements: 4.1, 4.2, 4.3_
   - [x] 8.2 Dispatch, miss reporting, crash report with guest return addresses
@@ -92,7 +92,7 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
     - _Requirements: 4.4_
   - [x] 8.5 Host-to-guest callbacks
     - _Requirements: 4.4, 5.4_
-  - [ ] 8.6 SEH frame chain and RaiseException
+  - [x] 8.6 SEH frame chain and RaiseException
     - _Requirements: 4.5_
   - [x] 8.7 JSON-lines log
     - _Requirements: 5.5_

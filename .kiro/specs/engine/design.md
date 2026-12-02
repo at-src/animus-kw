@@ -126,6 +126,8 @@ TABLE(kernel32_imports, IMPORT(K32, GetTickCount), ...)
 
 `win32/registry.c` collects every table so the loader binds imports by name. An import with no host function is bound to a stub that stops with the DLL and the function name.
 
+**Structured exceptions**: `RaiseException` builds an exception record and a context below the guest stack and offers them to each handler on the fs:[0] chain, called as guest code. `RtlUnwind` calls the frames above its target with the unwinding flag and pops them. A handler continuing inside a translated function stops as `seh-continue`.
+
 ### Component 6: Windows layer (`win32/`)
 
 kernel32 (files, memory, threads, sync objects, time, environment, locale, modules, exceptions), user32 (windows, messages, input state, timers, the cursor, message boxes), gdi32 (device contexts, fonts, text into 8- and 16-bit surfaces, palettes, bitmaps, regions), and in `system.c` advapi32 (registry from the profile), winmm (timers, multimedia), ole32 (CoInitialize, CoCreateInstance for the DirectX classes), version, imm32 and shell32. File paths: the guest's drive and folder map onto the game folder, compared case-insensitively; writes go to a separate save folder layered over it.
@@ -254,7 +256,7 @@ Builds, the browser page, the repository and the learned-fix log contain no game
 - An unsupported instruction becomes a run-time trap at its address; the build reports the count per mnemonic.
 - An import with no host function is bound to a stub that stops with `unimplemented-import`; a COM method not written stops with `unimplemented-method`, the interface and the slot.
 - A guest memory access outside the arena stops with a fault and the address.
-- A raised exception stops with `raise-exception` and the code.
+- A raised exception no handler takes stops with `raise-exception` and the code; a handler continuing inside a translated function stops with `seh-continue` and the target.
 - A Direct3D render state or cap the layer does not implement is logged by name and the draw continues.
 
 ## Testing Strategy
@@ -262,7 +264,7 @@ Builds, the browser page, the repository and the learned-fix log contain no game
 - **Unit tests** (pytest) for the PE reader, survey, analyser and translator, on PE files built for the tests from assembly (`tests/pebuild.py`).
 - **Instruction tests**: small instruction sequences are translated and run, and their registers, flags and memory are compared with reference results from the Unicorn x86 engine (a test-only dependency). They check Property 1.
 - **C tests** for the runtime and Windows layer (`tests/c/win32_tests.c`), calling host functions the way guest code does.
-- **Test programs** (`tests/programs.py`): small Win32 programs built for the tests exercise the loader, imports, GDI, DirectDraw and Direct3D 8 end to end through the native build.
+- **Test programs** (`tests/programs.py`): small Win32 programs built for the tests exercise the loader, imports, GDI, DirectDraw, Direct3D 8 and structured exceptions end to end through the native build.
 - **WebAssembly tests**: the same programs run under Node, and in headless Chromium for the browser build.
 - **Game runs**: headless runs with scripted input and screenshots, driven by the porting agent.
 

@@ -142,7 +142,7 @@ DirectSound buffers live in guest memory; a mixer thread mixes playing buffers i
 ### Component 10: Hosts (`host/`)
 
 - **Shared start** (`host/main.c`): options (`--game`, `--exe`, `--save`, `--guest-root`, `--log`), loading the image and calling the entry point.
-- **Browser** (`host/web/`): `index.html` and `animus.js`. The player picks their game folder; it is copied into OPFS once. The wasm module runs with `-sPROXY_TO_PTHREAD` on a worker, WasmFS mounts the OPFS folder read-only and a save folder read-write. The canvas shows each presented frame. `serve.py` serves the build with COOP/COEP headers.
+- **Browser** (`host/web.c`, `host/web/`): `index.html` and `page.js`. The player picks their game folder; it is copied into OPFS once. The WebAssembly module runs with `PROXY_TO_PTHREAD` on a worker and mounts the OPFS folder. The canvas shows each presented frame. `animus serve` serves the build with the cross-origin isolation headers.
 - **Headless** (`host/headless.c`): native or under Node. Options given as `--host key=value`: `frames`, `seconds`, `shots`, `shots_dir`, `input` (script file), `audio` (WAV file), `registry`. Presented frames are saved as PPM images.
 
 ### Component 11: Build (`tools/animus/build.py`)

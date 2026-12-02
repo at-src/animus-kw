@@ -74,7 +74,7 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
 - [ ] 7. Toolchain setup
   - [ ] 7.1 `animus setup`: install Emscripten into `third_party/` and Python dependencies
     - _Requirements: 9.2, 10.1_
-  - [ ] 7.2 `animus build`: parallel emcc compile, web and node outputs
+  - [x] 7.2 `animus build`: parallel emcc compile, web and node outputs
     - _Requirements: 9.2, 10.1_
 
 - [ ] 8. Runtime
@@ -148,9 +148,9 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
     - _Requirements: 8.2_
 
 - [ ] 14. Browser host
-  - [ ] 14.1 Page: folder picker, OPFS copy, canvas, worker start
+  - [x] 14.1 Page: folder picker, OPFS copy, canvas, worker start
     - _Requirements: 9.1, 9.2_
-  - [ ] 14.2 `serve.py` with COOP/COEP
+  - [x] 14.2 `serve.py` with COOP/COEP
     - _Requirements: 9.3_
   - [ ] 14.3 Automated browser check that captures frames
     - _Requirements: 9.2, 9.4_

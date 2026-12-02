@@ -18,7 +18,8 @@ animus/
 │   ├── profile.py           # game profiles and goals (profiles/<id>/), machine-local paths (work/<id>/local.json)
 │   ├── agent.py             # `run`, `diagnose`, `check`: the porting loop's commands
 │   ├── scaffold.py          # `scaffold`: a host stub, its registration and a test slot for a missing import
-│   └── knowledge.py         # `learn`, `lookup`: the learned-fix log and local knowledge sources
+│   ├── knowledge.py         # `learn`, `lookup`: the learned-fix log and local knowledge sources
+│   └── web.py               # `serve`: stage and serve a browser build
 ├── runtime/                 # what translated code runs on
 │   ├── cpu.h, cpu.c         # Cpu state, guest memory access, flag arithmetic, x87 helpers
 │   ├── dispatch.h, dispatch.c # guest address → function, thunks → host functions, fatal reporting
@@ -36,7 +37,8 @@ animus/
 ├── host/                    # process start and the hosts
 │   ├── main.c               # shared start: options, loading, the entry point
 │   ├── headless.c           # no window: frames, screenshots, input scripts (tests and agent runs)
-│   └── web/                 # index.html, animus.js
+│   ├── web.c                # browser host: worker, canvas frames, input, audio
+│   └── web/                 # index.html, page.js
 ├── knowledge/fixes.jsonl    # the learned-fix log, one general fix per line
 ├── profiles/<id>/           # one game's profile.toml and goals/*.toml (game facts only)
 ├── power/                   # the porting agent, packaged: plugin.json, dev.kiro/INSTRUCTIONS.md, dev.kiro/steering/

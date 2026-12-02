@@ -6,8 +6,8 @@ The plan builds the porting agent on top of the engine's tools: the command line
 
 ## Tasks
 
-- [ ] 1. Command-line interface
-  - [ ] 1.1 `survey`, `init`, `analyse`, `translate`, `build`, `run`, `serve` wired to the engine tools
+- [x] 1. Command-line interface
+  - [x] 1.1 `survey`, `init`, `analyse`, `translate`, `build`, `run`, `serve` wired to the engine tools
     - _Requirements: 1.1, 1.2, 1.3_
   - [x] 1.2 Run folders under `work/<id>/runs/<n>/` with log, screenshots and the command used
     - _Requirements: 1.3_

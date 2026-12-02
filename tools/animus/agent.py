@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import time
 from collections import Counter
@@ -42,6 +43,13 @@ def build_profile(prof: Profile, target: str = "native") -> Path:
     if prof.sha256 and sha256_file(exe) != prof.sha256:
         raise RuntimeError(f"{exe} does not match the profile's SHA-256")
     binary, _stats = build(str(exe), str(prof.work / "build"), target, prof.extra_entries)
+    if target == "web":
+        from .web import stage
+
+        out = stage(prof)
+        for f in binary.parent.glob("animus.*"):
+            shutil.copy2(f, out / f.name)
+        return out / "animus.mjs"
     return binary
 
 

@@ -99,6 +99,27 @@ static void lower_copy(char *dst, const char *src, size_t n) {
     dst[i] = 0;
 }
 
+static int range_free(uint32_t lo, uint32_t size) {
+    if (lo + size > GUEST_IMAGES_HI || lo + size < lo) return 0;
+    for (int i = 0; i < g_image_count; i++) {
+        uint32_t a = g_images[i].base, b = a + ((g_images[i].size + 0xffffu) & ~0xffffu);
+        if (lo < b && lo + size > a) return 0;
+    }
+    return 1;
+}
+
+/* Where a DLL goes: the base it was translated at, else its preferred base if free, else
+ * the first free 64 KB-aligned range above GUEST_DLLS_LO. */
+#define GUEST_DLLS_LO 0x10000000u
+static uint32_t dll_base(const char *name, uint32_t preferred, uint32_t size) {
+    for (const GuestImageBase *g = g_guest_image_bases; g->name; g++)
+        if (strcmp(g->name, name) == 0) return g->base;
+    if (range_free(preferred, size)) return preferred;
+    for (uint32_t b = GUEST_DLLS_LO; b < GUEST_IMAGES_HI; b += 0x10000u)
+        if (range_free(b, size)) return b;
+    return preferred;
+}
+
 int image_load(const char *host_path, LoadedImage *out) {
     FILE *f = fopen(host_path, "rb");
     if (!f) {
@@ -131,12 +152,15 @@ int image_load(const char *host_path, LoadedImage *out) {
     const char *bslash = strrchr(host_path, '\\');
     const char *base_name = slash > bslash ? slash + 1 : bslash ? bslash + 1 : host_path;
     lower_copy(img.name, base_name, sizeof img.name);
-    img.base = rd32(opt + 28);
+    uint32_t preferred = rd32(opt + 28);
     img.size = rd32(opt + 56);
-    img.entry = rd32(opt + 16) ? img.base + rd32(opt + 16) : 0;
     img.is_dll = (chars & 0x2000) != 0;
+    img.base = img.is_dll ? dll_base(img.name, preferred, img.size) : preferred;
+    img.entry = rd32(opt + 16) ? img.base + rd32(opt + 16) : 0;
     uint32_t headers = rd32(opt + 60);
     uint32_t imp = rd32(opt + 96 + 8);   /* read now: `opt` points into `file`, freed below */
+    uint32_t rel_rva = rd32(opt + 96 + 5 * 8), rel_size = rd32(opt + 96 + 5 * 8 + 4);
+    uint32_t opt_off = (uint32_t)(opt - file);
     if (img.base + img.size > GUEST_IMAGES_HI) {
         log_event("loader", "{\"error\":\"image above the image area\",\"base\":%u}", img.base);
         free(file);
@@ -151,6 +175,25 @@ int image_load(const char *host_path, LoadedImage *out) {
         if (raw) memcpy(HP(img.base + va), file + ptr, raw);
     }
     free(file);
+
+    if (img.base != preferred) {
+        /* Moved: add the difference to every 32-bit absolute address, and record the base. */
+        uint32_t delta = img.base - preferred;
+        W32(img.base + opt_off + 28, img.base);
+        for (uint32_t blk = img.base + rel_rva, end = blk + rel_size; rel_rva && blk + 8 <= end;) {
+            uint32_t page = R32(blk), bsize = R32(blk + 4);
+            if (bsize < 8) break;
+            for (uint32_t k = 8; k + 2 <= bsize; k += 2) {
+                uint16_t e = R16(blk + k);
+                if ((e >> 12) == 3) {
+                    uint32_t at = img.base + page + (e & 0xfffu);
+                    W32(at, R32(at) + delta);
+                }
+            }
+            blk += bsize;
+        }
+        log_event("loader", "{\"image\":\"%s\",\"moved_from\":%u,\"to\":%u}", jesc(img.name), preferred, img.base);
+    }
 
     /* Imports: descriptors of 20 bytes, each with a lookup table and the IAT. */
     if (imp) {

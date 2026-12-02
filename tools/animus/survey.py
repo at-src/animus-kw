@@ -39,7 +39,7 @@ PROTECTION_SECTIONS = {
 
 # DLLs whose import marks a protection system.
 PROTECTION_IMPORTS = {
-    "drm.dll": "SecuROM", "dplayerx.dll": "SafeDisc", "protect.dll": "StarForce",
+    "drm.dll": "SecuROM", "dplayerx.dll": "SafeDisc", "clcd32.dll": "SafeDisc", "drvmgt.dll": "SafeDisc", "protect.dll": "StarForce",
     "tages.dll": "TAGES", "lgcore.dll": "LaserLock", "steam_api.dll": "Steam API",
 }
 

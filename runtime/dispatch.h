@@ -13,6 +13,14 @@ typedef struct DispatchEntry {
 extern const DispatchEntry g_dispatch_table[];
 extern const uint32_t g_dispatch_count;
 
+/* The bases the game's own DLLs were translated at, so the loader maps each one there.
+ * Provided by the translation; ends with a { 0, 0 } entry. */
+typedef struct GuestImageBase {
+    const char *name;    /* lower case, e.g. "game.dll" */
+    uint32_t base;
+} GuestImageBase;
+extern const GuestImageBase g_guest_image_bases[];
+
 /* Host functions (imports, COM methods) live at thunk addresses the runtime hands out. */
 typedef void (*HostFn)(Cpu *c);
 uint32_t thunk_register(HostFn fn, const char *name);

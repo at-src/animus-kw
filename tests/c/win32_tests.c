@@ -11,6 +11,7 @@
 
 const DispatchEntry g_dispatch_table[1] = { { 0, NULL } };
 const uint32_t g_dispatch_count = 0;
+const GuestImageBase g_guest_image_bases[] = { { 0, 0 } };
 
 void register_all_imports(void);
 int registry_load(const char *file);

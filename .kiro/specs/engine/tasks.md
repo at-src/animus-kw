@@ -96,6 +96,8 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
     - _Requirements: 4.5_
   - [x] 8.7 JSON-lines log
     - _Requirements: 5.5_
+  - [x] 8.8 The game's own DLLs: translated with the executable, loaded at the base they were translated at with relocations applied, entry point run on load
+    - _Requirements: 4.1, 4.2_
 
 - [x] 9. Headless host
   - [x] 9.1 Node runner: frames, seconds, log file

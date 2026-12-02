@@ -202,7 +202,8 @@ def run_translated(cases: list[Case], codes: list[bytes], workdir: str) -> list[
     table = ",\n".join(f"{{0x{s:08x}u, {fn_name(s)}}}" for s in sorted(funcs))
     (work / "table.c").write_text('#include "dispatch.h"\n#include "functions.h"\n'
                                   f"const DispatchEntry g_dispatch_table[] = {{ {table} }};\n"
-                                  f"const uint32_t g_dispatch_count = {len(funcs)}u;\n")
+                                  f"const uint32_t g_dispatch_count = {len(funcs)}u;\n"
+                                  "const GuestImageBase g_guest_image_bases[] = { { 0, 0 } };\n")
     inits = []
     for case in cases:
         regs = _initial_regs(case)

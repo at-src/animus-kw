@@ -336,18 +336,25 @@ WINAPI_FN(GetModuleHandleW) {
     RET(1, h);
 }
 
+/* A DLL shipped with the game: map it from the game folder and, when its code was
+ * translated, run its entry point with DLL_PROCESS_ATTACH as Windows does. */
+static uint32_t load_guest_dll(Cpu *c, const char *name) {
+    char host[1024];
+    LoadedImage img;
+    if (!path_map(name, host, sizeof host, 0) || image_load(host, &img) != 0) return 0;
+    if (img.is_dll && img.entry && dispatch_lookup(img.entry)) {
+        uint32_t args[3] = { img.base, 1, 0 };
+        uint32_t ok = guest_call(c, img.entry, 3, args);
+        log_event("dll-main", "{\"image\":\"%s\",\"attach\":%u}", jesc(img.name), ok);
+    }
+    return img.base;
+}
+
 WINAPI_FN(LoadLibraryA) {
     const char *name = GSTR(ARG(0));
     uint32_t h = module_handle(name);
     if (!h) h = host_dll_handle(name);
-    if (!h) {
-        /* A DLL shipped with the game: map it from the game folder (resources, code). */
-        char host[1024];
-        if (path_map(name, host, sizeof host, 0)) {
-            LoadedImage img;
-            if (image_load(host, &img) == 0) h = img.base;
-        }
-    }
+    if (!h) h = load_guest_dll(c, name);
     log_event("load-library", "{\"name\":\"%s\",\"handle\":%u}", jesc(name), h);
     if (!h) set_error(126);
     RET(1, h);
@@ -358,13 +365,7 @@ WINAPI_FN(LoadLibraryExA) {
     const char *name = GSTR(a0);
     uint32_t h = module_handle(name);
     if (!h) h = host_dll_handle(name);
-    if (!h) {
-        char host[1024];
-        if (path_map(name, host, sizeof host, 0)) {
-            LoadedImage img;
-            if (image_load(host, &img) == 0) h = img.base;
-        }
-    }
+    if (!h) h = load_guest_dll(c, name);
     RET(3, h);
 }
 

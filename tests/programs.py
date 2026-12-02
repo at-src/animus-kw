@@ -216,3 +216,69 @@ def big_exe(path, padding=4 << 20):
     data[-1] = 4
     b.add_section(".data", bytes(data), DATA)
     path.write_bytes(b.build())
+
+def _dll(path, value_src, dllmain_src=None, data=b"\0" * 16):
+    """A DLL at preferred base 0x10000000 exporting `Value`, with code that reads its own
+    data through absolute addresses (relocated), and an optional entry point."""
+    from pebuild import RDATA, assemble
+    b = PEBuilder(image_base=0x10000000, dll=True)
+    text_va = b.base + b.next_rva
+    data_va = text_va + 0x1000
+    srcs = [value_src.format(data=data_va)] + ([dllmain_src.format(data=data_va)] if dllmain_src else [])
+    code, offsets, at = b"", [], text_va
+    for src in srcs:
+        offsets.append(at - b.base)
+        part = assemble(src, at)
+        code += part
+        at += len(part)
+    text = b.add_code(lambda va: "\n".join(srcs))
+    assert b.next_rva - text <= 0x1000
+    b.add_section(".data", data, DATA)
+    if dllmain_src:
+        b.set_entry(offsets[1])
+    b.add_exports(path.name, [("Value", offsets[0])])
+    needle = data_va.to_bytes(4, "little")
+    relocs = [text + i for i in range(len(code) - 3) if code[i:i + 4] == needle]
+    b.add_relocations(relocs)
+    path.write_bytes(b.build())
+
+
+def two_dlls_exe(folder):
+    """Loads one.dll and two.dll, which both want base 0x10000000. one.dll's entry point
+    stores 3 that its Value returns; two.dll's Value returns 4 from its data. Exits with
+    10 * one + two, so 34 when both load at separate bases and the entry point ran."""
+    _dll(folder / "one.dll", "mov eax, dword ptr [{data:#x}]\nret",
+         "mov dword ptr [{data:#x}], 3\nmov eax, 1\nret 12")
+    _dll(folder / "two.dll", "mov eax, dword ptr [{data:#x}]\nret", data=(4).to_bytes(4, "little") + b"\0" * 12)
+    b = PEBuilder()
+    iat = b.add_imports({"kernel32.dll": ["LoadLibraryA", "GetProcAddress", "ExitProcess"]})
+    data_va = b.base + b.next_rva + 0x1000
+    k = lambda n: f"{iat[('kernel32.dll', n)]:#x}"
+
+    def code(va):
+        return f"""
+            push {data_va:#x}
+            call dword ptr [{k('LoadLibraryA')}]
+            push {data_va + 0x20:#x}
+            push eax
+            call dword ptr [{k('GetProcAddress')}]
+            call eax
+            imul ebx, eax, 10
+            push {data_va + 0x10:#x}
+            call dword ptr [{k('LoadLibraryA')}]
+            push {data_va + 0x20:#x}
+            push eax
+            call dword ptr [{k('GetProcAddress')}]
+            call eax
+            add ebx, eax
+            push ebx
+            call dword ptr [{k('ExitProcess')}]
+        """
+
+    b.set_entry(b.add_code(code))
+    d = bytearray(0x40)
+    d[0:8] = b"one.dll\0"
+    d[0x10:0x18] = b"two.dll\0"
+    d[0x20:0x26] = b"Value\0"
+    b.add_section(".data", bytes(d), DATA)
+    (folder / "dlls.exe").write_bytes(b.build())

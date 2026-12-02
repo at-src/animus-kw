@@ -13,13 +13,14 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 from .analyse import analyse_pe
-from .pe import PEFile
+from .pe import PEError, PEFile
 from .x86.translate import program_from_analysis, translate_program
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,27 +57,128 @@ def emcc() -> list[str]:
     raise RuntimeError("Emscripten not found: run `animus setup` first")
 
 
-def translate_exe(exe: str, gen_dir: Path, extra_entries=None) -> dict:
-    """Analyse and translate `exe` into gen_dir, skipping work when the inputs are unchanged."""
+def translate_image(pe: PEFile, gen_dir: Path, extra_entries=None) -> dict:
+    """Analyse and translate one image into gen_dir, skipping work when the inputs are
+    unchanged. Returns the stats, with the function starts under "starts"."""
     gen_dir.mkdir(parents=True, exist_ok=True)
-    data = Path(exe).read_bytes()
     translator_src = (ROOT / "tools" / "animus" / "x86" / "translate.py").read_bytes() + \
                      (ROOT / "tools" / "animus" / "analyse.py").read_bytes()
-    key = hashlib.sha256(data + translator_src + json.dumps(sorted(extra_entries or [])).encode()).hexdigest()
+    key = hashlib.sha256(pe.data + translator_src + json.dumps(sorted(extra_entries or [])).encode()).hexdigest()
     stamp = gen_dir / "stamp.json"
     if stamp.exists() and json.loads(stamp.read_text()).get("key") == key:
         return json.loads(stamp.read_text())["stats"]
     for old in gen_dir.glob("*.c"):
         old.unlink()
-    pe = PEFile(data, exe)
     analyser = analyse_pe(pe, extra_entries=extra_entries)
     program, functions = program_from_analysis(pe, analyser)
     files, stats = translate_program(program, functions)
+    files.pop("dispatch_table.c", None)   # one table for every image, written by build()
     for name, text in files.items():
         (gen_dir / name).write_text(text, encoding="utf-8", newline="\n")
     (gen_dir / "image.json").write_text(json.dumps(analyser.to_dict()))
+    stats["starts"] = sorted(functions)
     stamp.write_text(json.dumps({"key": key, "stats": stats}))
     return stats
+
+
+def translate_exe(exe: str, gen_dir: Path, extra_entries=None) -> dict:
+    stats = translate_image(PEFile(Path(exe).read_bytes(), exe), gen_dir, extra_entries)
+    write_dispatch_table(gen_dir, {"": stats["starts"]}, [])
+    return stats
+
+
+# ---------------------------------------------------------------- the game's own DLLs
+
+IMAGE_AREA_HI = 0x20000000   # GUEST_IMAGES_HI in runtime/win32.h
+DLL_AREA_LO = 0x10000000
+
+
+def host_dlls() -> set[str]:
+    """DLLs the host stands in for: the Windows layer's import tables and kernel32's list."""
+    from .survey import scan_host_imports
+    names = set(scan_host_imports())
+    text = (ROOT / "win32" / "kernel32.c").read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"g_host_dlls\[\]\s*=\s*\{(.*?)NULL", text, re.S)
+    if m:
+        names |= {n.lower() for n in re.findall(r'"([^"]+)"', m.group(1))}
+    return names
+
+
+def _find_ci(folder: Path, name: str) -> Path | None:
+    want = name.lower()
+    for p in folder.iterdir():
+        if p.is_file() and p.name.lower() == want:
+            return p
+    return None
+
+
+def guest_dlls(exe: str) -> list[Path]:
+    """DLLs next to the executable that it imports or names, and that the host does not
+    stand in for, have code, are 32-bit x86 and are not protected; followed recursively."""
+    from .survey import PROTECTION_IMPORTS, _runtime_dlls, survey_file
+    folder = Path(exe).parent
+    host = host_dlls()
+    seen: set[str] = set()
+    found: list[Path] = []
+    work = [Path(exe)]
+    while work:
+        pe = PEFile.load(str(work.pop(0)))
+        names = {i.dll.lower() for i in pe.imports} | _runtime_dlls(pe.data)
+        for name in sorted(names):
+            if name in seen or name in host or name in PROTECTION_IMPORTS:
+                continue
+            seen.add(name)
+            path = _find_ci(folder, name)
+            if path is None:
+                continue
+            try:
+                dll = PEFile.load(str(path))
+            except PEError:
+                continue
+            if not dll.is_x86 or not any(s.is_executable and s.raw_size for s in dll.sections):
+                continue
+            if survey_file(str(path)).verdict == "STOP":
+                continue
+            found.append(path)
+            work.append(path)
+    return found
+
+
+def assign_bases(main: PEFile, dlls: list[PEFile]) -> list[int]:
+    """A base for each DLL: its preferred base when that range is free, otherwise the first
+    free 64 KB-aligned range from DLL_AREA_LO. The runtime loads each DLL at the same base."""
+    used = [(main.image_base, main.image_base + main.size_of_image)]
+
+    def free(lo, hi):
+        return hi <= IMAGE_AREA_HI and all(hi <= a or lo >= b for a, b in used)
+
+    bases = []
+    for pe in dlls:
+        size = (pe.size_of_image + 0xFFFF) & ~0xFFFF
+        base = pe.image_base
+        if not free(base, base + size) or (base != pe.image_base and not pe.relocations):
+            base = DLL_AREA_LO
+            while not free(base, base + size):
+                base += 0x10000
+            if base + size > IMAGE_AREA_HI:
+                raise RuntimeError("no room in the image area for the game's DLLs")
+        used.append((base, base + size))
+        bases.append(base)
+    return bases
+
+
+def write_dispatch_table(gen_dir: Path, starts: dict[str, list[int]], images: list[tuple[str, int]]) -> None:
+    """One dispatch table for every translated image, and the bases the DLLs load at."""
+    includes = "".join(f'#include "{sub + "/" if sub else ""}functions.h"\n' for sub in sorted(starts))
+    all_starts = sorted({s for v in starts.values() for s in v})
+    entries = ",\n".join(f"    {{0x{s:08x}u, g_{s:08x}}}" for s in all_starts)
+    bases = "".join(f'    {{"{name}", 0x{base:08x}u}},\n' for name, base in images)
+    (gen_dir / "dispatch_table.c").write_text(
+        "/* Generated by animus build. Do not edit. */\n" + includes + '#include "dispatch.h"\n\n'
+        f"const DispatchEntry g_dispatch_table[] = {{\n{entries}\n}};\n"
+        f"const uint32_t g_dispatch_count = {len(all_starts)}u;\n"
+        f"const GuestImageBase g_guest_image_bases[] = {{\n{bases}    {{0, 0}}\n}};\n",
+        encoding="utf-8", newline="\n")
 
 
 def _compile_one(cmd: list[str]) -> tuple[list[str], int, str]:
@@ -94,11 +196,11 @@ def compile_and_link(target: str, gen_dir: Path, out_dir: Path, jobs: int | None
     flags = [opt, "-std=gnu11", "-w", "-fno-strict-aliasing", "-pthread"] + includes
     if target == "native":
         flags += ["-g"]
-    sources = engine_sources(target) + sorted(gen_dir.glob("*.c"))
+    sources = engine_sources(target) + sorted(gen_dir.rglob("*.c"))
     work = []
     objects = []
     for src in sources:
-        tag = hashlib.sha1(str(src).encode()).hexdigest()[:8]
+        tag = hashlib.sha1(str(src).encode()).hexdigest()[:8]   # path-based, so equal names in subfolders differ
         obj = obj_dir / f"{src.stem}_{tag}.o"
         objects.append(obj)
         if obj.exists() and obj.stat().st_mtime >= src.stat().st_mtime and \
@@ -137,8 +239,33 @@ def compile_and_link(target: str, gen_dir: Path, out_dir: Path, jobs: int | None
 
 
 def build(exe: str, out_dir: str, target: str = "native", extra_entries=None, jobs=None) -> tuple[Path, dict]:
+    """Translate the executable and the game's own DLLs next to it, then compile them with
+    the engine. Each DLL is translated at the base the runtime will load it at."""
     out = Path(out_dir)
     gen = out / "gen"
-    stats = translate_exe(exe, gen, extra_entries)
+    gen.mkdir(parents=True, exist_ok=True)
+    main = PEFile(Path(exe).read_bytes(), exe)
+    stats = translate_image(main, gen, extra_entries)
+    starts = {"": stats["starts"]}
+    dll_paths = guest_dlls(exe)
+    dll_pes = [PEFile(p.read_bytes(), str(p)) for p in dll_paths]
+    bases = assign_bases(main, dll_pes)
+    images = []
+    keep = set()
+    for path, pe, base in zip(dll_paths, dll_pes, bases):
+        sub = "dll_" + re.sub(r"[^a-z0-9]", "_", path.name.lower())
+        keep.add(sub)
+        dstats = translate_image(pe.rebased(base), gen / sub)
+        starts[sub] = dstats["starts"]
+        images.append((path.name.lower(), base))
+        stats["functions"] += dstats["functions"]
+        stats["instructions"] += dstats["instructions"]
+        for k, v in dstats["unsupported"].items():
+            stats["unsupported"][k] = stats["unsupported"].get(k, 0) + v
+    for old in gen.glob("dll_*"):
+        if old.is_dir() and old.name not in keep:
+            shutil.rmtree(old)
+    write_dispatch_table(gen, starts, images)
+    stats["dlls"] = [f"{n} at 0x{b:08x}" for n, b in images]
     binary = compile_and_link(target, gen, out / target, jobs)
     return binary, stats

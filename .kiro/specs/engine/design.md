@@ -108,7 +108,7 @@ Interface: `program_from_analysis(pe, analyser) -> Program`, `translate_program(
 |---|---|
 | `cpu.h`, `cpu.c` | `Cpu`, memory access, flag and x87 helpers used by generated code |
 | `memory.c` | The guest address space: one arena, the guest heap, page-granular allocations (VirtualAlloc) and fixed areas |
-| `loader.c` | Map sections from the embedded image, apply relocations, bind imports to thunk addresses, run TLS callbacks |
+| `loader.c` | Map sections from the image file, place a DLL at the base it was translated at and apply its relocations, bind imports to thunk addresses, run TLS callbacks |
 | `dispatch.h`, `dispatch.c` | Guest address → function lookup; thunk addresses → host functions; `runtime_fatal` with registers and guest stack |
 | `process.c` | Guest threads on host threads, the TIB with TLS slots and the exception chain head, host-to-guest calls (`guest_call`), handles, path mapping, the JSON-lines log, process exit |
 | `win32.h` | What every Windows-layer file shares: `WINAPI_FN`, `ARG`, `RET`, `RET_CDECL`, `TABLE`, `IMPORT` |
@@ -156,6 +156,8 @@ DirectSound buffers live in guest memory; a mixer thread mixes playing buffers i
 ### Component 11: Build (`tools/animus/build.py`)
 
 `animus build <id> --target native|node|web` analyses and translates when their inputs changed, then compiles the engine and the translation in parallel and links one output in `work/<id>/build/`. Native builds use the bundled clang (`python -m ziglang cc`); Node and browser builds use Emscripten with threads.
+
+The game's own DLLs are translated with the executable: every DLL next to it that it imports or names, that the host does not stand in for, that has code and that is not protected, followed recursively. Each gets a base before translation: its preferred base when that range is free, otherwise the first free 64 KB-aligned range from `0x10000000`. It is translated as if loaded there, and `dispatch_table.c` lists those bases (`g_guest_image_bases`) so the loader maps each DLL at the same address, applies its relocations, and runs its entry point with `DLL_PROCESS_ATTACH`.
 
 ## Data Models
 

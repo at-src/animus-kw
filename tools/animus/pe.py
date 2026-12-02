@@ -369,6 +369,23 @@ class PEFile:
             self._relocs = self._parse_relocations()
         return self._relocs
 
+    def rebased(self, new_base: int) -> "PEFile":
+        """The same image as if loaded at `new_base`: every relocated value moved by the
+        difference, and the header's image base changed. Needs a relocation table."""
+        if new_base == self.image_base:
+            return self
+        if not self.relocations:
+            raise PEError(f"cannot move the image to {new_base:#x}: it has no relocations")
+        delta = (new_base - self.image_base) & 0xFFFFFFFF
+        data = bytearray(self.data)
+        for rva in self.relocations:
+            off = self.rva_to_offset(rva)
+            if off is None or off + 4 > len(data):
+                continue
+            struct.pack_into("<I", data, off, (struct.unpack_from("<I", data, off)[0] + delta) & 0xFFFFFFFF)
+        struct.pack_into("<I", data, self.nt_offset + 4 + 20 + 28, new_base)
+        return PEFile(bytes(data), self.path)
+
     def _parse_relocations(self) -> list[int]:
         rva, size = self.directory(DIR_BASERELOC)
         if not rva or not size:

@@ -4,7 +4,7 @@ match what the program drew."""
 import subprocess
 
 from animus.build import build
-from programs import big_exe, gdi_window_exe, seh_exe
+from programs import big_exe, gdi_window_exe, seh_exe, two_dlls_exe
 
 
 def read_ppm(path):
@@ -57,3 +57,16 @@ def test_large_executable_loads(tmp_path):
     r = subprocess.run([str(binary), "--game", str(game), "--exe", "big.exe", "--save", str(tmp_path / "save")],
                        capture_output=True, timeout=60)
     assert r.returncode == 4, r.stderr[-2000:]
+
+def test_game_dlls_are_translated_and_moved(tmp_path):
+    # engine 4.1, 4.2: the game's own DLLs are translated with the executable; a DLL whose
+    # preferred base is taken loads elsewhere with its relocations applied, at the base it
+    # was translated at, and its entry point runs on load.
+    game = tmp_path / "game"
+    game.mkdir()
+    two_dlls_exe(game)
+    binary, stats = build(str(game / "dlls.exe"), str(tmp_path / "out"), "native")
+    assert len(stats["dlls"]) == 2 and stats["dlls"][0] != stats["dlls"][1]
+    r = subprocess.run([str(binary), "--game", str(game), "--exe", "dlls.exe", "--save", str(tmp_path / "save")],
+                       capture_output=True, timeout=60)
+    assert r.returncode == 34, r.stderr[-2000:]

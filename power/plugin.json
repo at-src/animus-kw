@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "animus",
+  "version": "0.1.0",
+  "description": "Ports a 32-bit Windows game you own to the browser: translates its executable to WebAssembly and grows the engine until the game plays.",
+  "author": { "name": "Animus" },
+  "keywords": ["port game to browser", "old windows game", "run game in browser", "animus", "directdraw", "direct3d 8", "recompile exe"],
+  "license": "MIT"
+}

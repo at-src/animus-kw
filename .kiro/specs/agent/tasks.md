@@ -36,12 +36,12 @@ The plan builds the porting agent on top of the engine's tools: the command line
   - [ ] 5.2 Progress log writer
     - _Requirements: 3.4, 3.5_
 
-- [ ] 6. Power
-  - [ ] 6.1 Power definition and steering: workflow, goals, rules
+- [x] 6. Power
+  - [x] 6.1 Power definition and steering: workflow, goals, rules
     - _Requirements: 7.1, 7.2_
-  - [ ] 6.2 Rebuild-and-rerun hook
+  - [x] 6.2 Rebuild-and-rerun hook
     - _Requirements: 7.1_
-  - [ ] 6.3 Hand-over message
+  - [x] 6.3 Hand-over message
     - _Requirements: 6.1, 6.2_
 
 - [x] 7. Self-improvement

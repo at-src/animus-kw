@@ -68,6 +68,28 @@ static void bind_slot(uint32_t slot, const char *dll, const char *name, LoadedIm
     W32(slot, thunk_register(fn, kept));
 }
 
+/* Imports by ordinal from DLLs whose exports are known by number. */
+static const char *ordinal_name(const char *dll, uint32_t ord) {
+    static const struct { const char *dll; uint32_t ord; const char *name; } known[] = {
+        {"dsound.dll", 1, "DirectSoundCreate"}, {"dsound.dll", 2, "DirectSoundEnumerateA"},
+        {"dsound.dll", 3, "DirectSoundEnumerateW"}, {"dsound.dll", 6, "DllCanUnloadNow"},
+        {"dsound.dll", 7, "DllGetClassObject"}, {"dsound.dll", 8, "DirectSoundCaptureCreate"},
+        {"dsound.dll", 9, "DirectSoundCaptureEnumerateA"}, {"dsound.dll", 11, "GetDeviceID"},
+        {"dsound.dll", 12, "DirectSoundFullDuplexCreate"}, {"dsound.dll", 13, "DirectSoundCreate8"},
+        {"dplayx.dll", 1, "DirectPlayCreate"}, {"dplayx.dll", 2, "DirectPlayEnumerateA"},
+        {"dplayx.dll", 3, "DirectPlayEnumerateW"}, {"dplayx.dll", 4, "DirectPlayLobbyCreateA"},
+        {"dplayx.dll", 5, "DirectPlayLobbyCreateW"}, {"dplayx.dll", 9, "DirectPlayEnumerate"},
+        {"wsock32.dll", 1, "accept"}, {"wsock32.dll", 2, "bind"}, {"wsock32.dll", 3, "closesocket"},
+        {"wsock32.dll", 4, "connect"}, {"wsock32.dll", 9, "htons"}, {"wsock32.dll", 11, "inet_addr"},
+        {"wsock32.dll", 13, "listen"}, {"wsock32.dll", 16, "recv"}, {"wsock32.dll", 19, "send"},
+        {"wsock32.dll", 23, "socket"}, {"wsock32.dll", 51, "gethostbyname"}, {"wsock32.dll", 57, "gethostname"},
+        {"wsock32.dll", 111, "WSAGetLastError"}, {"wsock32.dll", 115, "WSAStartup"}, {"wsock32.dll", 116, "WSACleanup"},
+    };
+    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
+        if (known[i].ord == ord && strcmp(known[i].dll, dll) == 0) return known[i].name;
+    return NULL;
+}
+
 static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 
@@ -141,7 +163,11 @@ int image_load(const char *host_path, LoadedImage *out) {
                 uint32_t v = R32(img.base + lookup + 4 * k);
                 if (!v) break;
                 char name[64];
-                if (v & 0x80000000u) snprintf(name, sizeof name, "#%u", v & 0xffff);
+                if (v & 0x80000000u) {
+                    const char *known = ordinal_name(dll, v & 0xffff);
+                    if (known) snprintf(name, sizeof name, "%s", known);
+                    else snprintf(name, sizeof name, "#%u", v & 0xffff);
+                }
                 else snprintf(name, sizeof name, "%s", GSTR(img.base + v + 2));
                 img.imports_total++;
                 bind_slot(img.base + iat + 4 * k, dll, name, &img);

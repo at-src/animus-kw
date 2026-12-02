@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "audio.h"
 #include "com.h"
 #include "display.h"
 #include "win32.h"
@@ -30,6 +31,13 @@ void host_show_frame(const uint8_t *rgba, int w, int h, uint64_t frame) {
     if ((size_t)w * h * 4 <= sizeof g_last_frame) memcpy(g_last_frame, rgba, (size_t)w * h * 4);
 }
 void host_poll_input(void) {}
+static uint64_t g_audio_frames;
+static float g_audio_peak;
+int host_audio_room(void) { return 4410; }
+void host_audio_write(const float *s, int frames) {
+    g_audio_frames += (uint64_t)frames;
+    for (int i = 0; i < 2 * frames; i++) if (s[i] > g_audio_peak) g_audio_peak = s[i];
+}
 int host_platform_init(int argc, char **argv) { (void)argc; (void)argv; return 0; }
 
 static uint32_t call(const char *dll, const char *name, int n, ...) {
@@ -302,6 +310,80 @@ static void test_ddraw(void) {
     CHECK(g_screen.w == 800 && g_screen.bpp == 16);
 }
 
+/* ------------------------------------------------------------------ DirectSound and DirectInput */
+
+static void test_dsound(void) {
+    uint32_t pds = buf(4);
+    CHECK(call("dsound.dll", "DirectSoundCreate", 3, 0, pds, 0) == 0);
+    uint32_t ds = R32(pds);
+    CHECK(method(ds, 6, 2, 0x10010, 2) == 0);                     /* SetCooperativeLevel */
+    uint32_t wfx = buf(18);
+    W16(wfx, 1); W16(wfx + 2, 1); W32(wfx + 4, 22050); W32(wfx + 8, 44100); W16(wfx + 12, 2); W16(wfx + 14, 16);
+    uint32_t desc = buf(36);
+    W32(desc, 36); W32(desc + 4, 0x100); W32(desc + 8, 22050 * 2); W32(desc + 16, wfx);
+    uint32_t pbuf = buf(4);
+    CHECK(method(ds, 3, 3, desc, pbuf, 0) == 0);                  /* CreateSoundBuffer */
+    uint32_t b = R32(pbuf);
+    uint32_t p1 = buf(4), n1 = buf(4), p2 = buf(4), n2 = buf(4);
+    CHECK(method(b, 11, 7, 0, 22050 * 2, p1, n1, p2, n2, 0) == 0); /* Lock */
+    CHECK(R32(n1) == 22050 * 2);
+    for (uint32_t i = 0; i < 22050; i++) W16(R32(p1) + 2 * i, (uint16_t)(int16_t)((i / 25) % 2 ? 16000 : -16000));
+    CHECK(method(b, 19, 4, R32(p1), R32(n1), 0, 0) == 0);           /* Unlock */
+    uint32_t ev = call("kernel32.dll", "CreateEventA", 4, 0, 0, 0, 0);
+    uint32_t iid = buf(16), pn = buf(4);
+    guid_parse("B0210783-89CD-11D0-AF08-00A0C925CD16", HP(iid));
+    CHECK(method(b, 0, 2, iid, pn) == 0);                         /* QueryInterface(IDirectSoundNotify) */
+    uint32_t notes = buf(8);
+    W32(notes, 2205 * 2); W32(notes + 4, ev);
+    CHECK(method(R32(pn), 3, 2, 1, notes) == 0);                  /* SetNotificationPositions */
+    CHECK(method(b, 12, 3, 0, 0, 1) == 0);                        /* Play looping */
+    CHECK(call("kernel32.dll", "WaitForSingleObject", 2, ev, 2000) == 0);
+    uint32_t play = buf(4), write = buf(4);
+    method(b, 4, 2, play, write);                                 /* GetCurrentPosition */
+    CHECK(R32(play) > 0);
+    CHECK(g_audio_frames > 0 && g_audio_peak > 0.3f);
+    CHECK(method(b, 18, 0) == 0);                                 /* Stop */
+}
+
+static void test_dinput(void) {
+    uint32_t pdi = buf(4);
+    CHECK(call("dinput.dll", "DirectInputCreateA", 4, 0x400000, 0x700, pdi, 0) == 0);
+    uint32_t di = R32(pdi);
+    uint32_t guid = buf(16), pdev = buf(4);
+    guid_parse("6F1D2B61-D5A0-11CF-BFC7-444553540000", HP(guid));
+    CHECK(method(di, 3, 3, guid, pdev, 0) == 0);                  /* CreateDevice(keyboard) */
+    uint32_t kb = R32(pdev);
+    uint32_t fmt = buf(24);
+    W32(fmt, 24); W32(fmt + 12, 256);
+    CHECK(method(kb, 11, 1, fmt) == 0);                           /* SetDataFormat */
+    uint32_t prop = buf(20);
+    W32(prop, 20); W32(prop + 4, 16); W32(prop + 16, 32);
+    CHECK(method(kb, 6, 2, 1, prop) == 0);                        /* SetProperty(BUFFERSIZE) */
+    CHECK(method(kb, 7, 0) == 0);                                 /* Acquire */
+    uint32_t state = buf(256);
+    input_key(0x26, 1);                                           /* up arrow */
+    CHECK(method(kb, 9, 2, 256, state) == 0);                     /* GetDeviceState */
+    CHECK(R8(state + 0xc8) == 0x80);
+    uint32_t data = buf(16 * 8), count = buf(4);
+    W32(count, 8);
+    CHECK(method(kb, 10, 4, 16, data, count, 0) == 0);            /* GetDeviceData */
+    CHECK(R32(count) >= 1 && R32(data) == 0xc8 && R32(data + 4) == 0x80);
+    input_key(0x26, 0);
+
+    guid_parse("6F1D2B60-D5A0-11CF-BFC7-444553540000", HP(guid));
+    CHECK(method(di, 3, 3, guid, pdev, 0) == 0);                  /* mouse */
+    uint32_t mouse = R32(pdev);
+    W32(fmt + 12, 16);
+    method(mouse, 11, 1, fmt);
+    method(mouse, 7, 0);
+    input_mouse_move(g_input.mouse_x + 10, g_input.mouse_y - 4);
+    input_mouse_button(0, 1);
+    uint32_t ms = buf(16);
+    CHECK(method(mouse, 9, 2, 16, ms) == 0);
+    CHECK((int32_t)R32(ms) == 10 && (int32_t)R32(ms + 4) == -4 && R8(ms + 12) == 0x80);
+    input_mouse_button(0, 0);
+}
+
 int main(void) {
     if (memory_init() != 0) return 2;
     register_all_imports();
@@ -312,6 +394,8 @@ int main(void) {
     test_gdi();
     test_registry();
     test_ddraw();
+    test_dsound();
+    test_dinput();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

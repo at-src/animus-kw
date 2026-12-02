@@ -5,12 +5,14 @@
  *   seconds=S       exit after S seconds of guest time
  *   shots=a,b,c     save frames a, b and c as PPM images in shots_dir
  *   shots_dir=DIR   where screenshots go (default: the current folder)
+ *   audio=FILE      write the mixed sound to a WAV file
  *   input=FILE      scripted input: lines "frame key VK down|up", "frame move X Y",
  *                   "frame click X Y [left|right]"
  */
 #include <pthread.h>
 #include <time.h>
 
+#include "audio.h"
 #include "display.h"
 #include "win32.h"
 
@@ -19,6 +21,10 @@ static double g_max_seconds;
 static uint64_t g_shots[64];
 static int g_shot_count;
 static char g_shots_dir[512] = ".";
+static FILE *g_wav;
+static uint32_t g_wav_frames;
+static double g_audio_start = -1;
+static uint64_t g_audio_written;
 
 typedef struct InputEvent { uint64_t frame; int kind, a, b, c; } InputEvent;
 enum { EV_KEY, EV_MOVE, EV_BUTTON };
@@ -84,6 +90,10 @@ int host_platform_init(int argc, char **argv) {
         else if (strncmp(kv, "seconds=", 8) == 0) g_max_seconds = atof(kv + 8);
         else if (strncmp(kv, "shots_dir=", 10) == 0) snprintf(g_shots_dir, sizeof g_shots_dir, "%s", kv + 10);
         else if (strncmp(kv, "input=", 6) == 0) load_input(kv + 6);
+        else if (strncmp(kv, "audio=", 6) == 0) {
+            g_wav = fopen(kv + 6, "wb");
+            if (g_wav) { static const uint8_t blank[44]; fwrite(blank, 1, 44, g_wav); }
+        }
         else if (strncmp(kv, "shots=", 6) == 0) {
             const char *p = kv + 6;
             while (*p && g_shot_count < 64) {
@@ -135,4 +145,40 @@ void host_poll_input(void) {
         else if (e->kind == EV_MOVE) input_mouse_move(e->a, e->b);
         else input_mouse_button(e->a, e->b);
     }
+}
+
+/* ------------------------------------------------------------------ audio: paced to real time */
+
+static void wav_header(void) {
+    uint32_t data = g_wav_frames * 4, rate = AUDIO_RATE;
+    uint8_t h[44] = "RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0\0\0\0\0\0\0\0\0\x04\0\x10\0data";
+    uint32_t riff = 36 + data, byte_rate = rate * 4;
+    memcpy(h + 4, &riff, 4);
+    memcpy(h + 24, &rate, 4);
+    memcpy(h + 28, &byte_rate, 4);
+    memcpy(h + 40, &data, 4);
+    long pos = ftell(g_wav);
+    fseek(g_wav, 0, SEEK_SET);
+    fwrite(h, 1, 44, g_wav);
+    fseek(g_wav, pos, SEEK_SET);
+    fflush(g_wav);
+}
+
+int host_audio_room(void) {
+    double now = guest_seconds();
+    if (g_audio_start < 0) g_audio_start = now;
+    double due = (now - g_audio_start + 0.05) * AUDIO_RATE;   /* keep 50 ms ahead */
+    double room = due - (double)g_audio_written;
+    return room > 0 ? (int)room : 0;
+}
+
+void host_audio_write(const float *stereo, int frames) {
+    g_audio_written += (uint64_t)frames;
+    if (!g_wav) return;
+    for (int i = 0; i < 2 * frames; i++) {
+        int16_t s = (int16_t)(stereo[i] * 32767.0f);
+        fwrite(&s, 2, 1, g_wav);
+    }
+    g_wav_frames += (uint32_t)frames;
+    if ((g_wav_frames & 0xffff) < (uint32_t)frames) wav_header();
 }

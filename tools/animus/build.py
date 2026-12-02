@@ -128,8 +128,8 @@ def compile_and_link(target: str, gen_dir: Path, out_dir: Path, jobs: int | None
         else:
             link += ["-sPROXY_TO_PTHREAD=1", "-sENVIRONMENT=web,worker", "-sMODULARIZE=1",
                      "-sEXPORT_ES6=1", "-sWASMFS=1", "-sFORCE_FILESYSTEM=1",
-                     "-sEXPORTED_RUNTIME_METHODS=FS,HEAPU8",
-                     "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_animus_key,_animus_mouse_move,_animus_mouse_button"]
+                     "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_animus_key,_animus_mouse_move,_animus_mouse_button,_animus_audio_info",
+                     "-sEXPORTED_RUNTIME_METHODS=FS,HEAPU8,HEAP32,wasmMemory"]
     r = subprocess.run(link, capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError("link failed:\n" + r.stderr[-4000:])

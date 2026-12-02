@@ -139,12 +139,12 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
   - [ ] 12.6 Direct3D 8 test program
     - _Requirements: 7.1, 7.3, 7.4_
 
-- [ ] 13. Sound and input
-  - [ ] 13.1 DirectSound buffers and mixer
+- [x] 13. Sound and input
+  - [x] 13.1 DirectSound buffers and mixer
     - _Requirements: 8.1_
-  - [ ] 13.2 AudioWorklet output in the browser, WAV output headless
+  - [x] 13.2 AudioWorklet output in the browser, WAV output headless
     - _Requirements: 8.1, 8.3_
-  - [ ] 13.3 DirectInput keyboard, mouse, joystick; gamepad mapping
+  - [x] 13.3 DirectInput keyboard, mouse, joystick; gamepad mapping
     - _Requirements: 8.2_
 
 - [ ] 14. Browser host

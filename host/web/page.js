@@ -145,6 +145,22 @@ function hookInput(module) {
   });
 }
 
+// ---------------------------------------------------------------- audio
+
+async function startAudio(module) {
+  const ctx = new AudioContext({ sampleRate: 44100 });
+  await ctx.audioWorklet.addModule("audio-worklet.js");
+  const node = new AudioWorkletNode(ctx, "animus-audio", { outputChannelCount: [2] });
+  node.connect(ctx.destination);
+  const info = module._animus_audio_info() >> 2;
+  const [ringPtr, frames, readPtr, writePtr] = module.HEAP32.slice(info, info + 4);
+  node.port.postMessage({ buffer: module.wasmMemory.buffer, ringPtr, frames, readPtr, writePtr });
+  const resume = () => ctx.state !== "running" && ctx.resume();
+  canvas.addEventListener("pointerdown", resume);
+  canvas.addEventListener("keydown", resume);
+  resume();
+}
+
 // ---------------------------------------------------------------- start
 
 async function play() {
@@ -163,6 +179,7 @@ async function play() {
     preRun: [(m) => { if (config.registry) m.FS.writeFile("/registry.txt", config.registry); }],
   });
   hookInput(module);
+  startAudio(module);
   canvas.focus();
   status("Running. Click the picture to give it the keyboard; Alt+Enter for full screen.");
 }

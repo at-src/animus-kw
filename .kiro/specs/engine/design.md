@@ -112,6 +112,7 @@ Interface: `program_from_analysis(pe, analyser) -> Program`, `translate_program(
 | `win32.h` | What every Windows-layer file shares: `WINAPI_FN`, `ARG`, `RET`, `RET_CDECL`, `TABLE`, `IMPORT` |
 | `com.h`, `com.c` | Host COM objects: vtables of thunks and host records |
 | `display.h`, `display.c` | The screen surface, frame presentation and the shared input state |
+| `audio.h` | The mixed output the host plays |
 
 **Host functions** are declared with one macro under their Windows name and listed in their file's import table:
 
@@ -135,14 +136,14 @@ Surfaces are byte buffers in guest memory, so `Lock` returns a guest pointer. Su
 
 The device records state and draw calls into a command stream. The browser backend replays the stream with WebGPU (Emscripten's `emdawnwebgpu` port). Vertex formats (FVF) become vertex layouts; fixed-function stages and shaders become WGSL generated from the current state, cached by a state key. Vertex and pixel shaders at version 1.x are translated from their bytecode to WGSL. Textures, including DXT1/3/5, upload as WebGPU textures (compressed formats where the device supports them, decompressed otherwise). Unimplemented render states and caps are logged by name.
 
-### Component 9: Sound and input (`win32/dsound.c`, `win32/dinput.c`, `host/audio.c`)
+### Component 9: Sound and input (`win32/dsound.c`, `win32/dinput.c`, `host/web/audio-worklet.js`)
 
-DirectSound buffers live in guest memory; a mixer thread mixes playing buffers into a ring of 44.1 kHz stereo float samples. The browser plays the ring through an AudioWorklet reading a SharedArrayBuffer; the headless host can write it to a WAV file. DirectInput devices and window messages read one host input state that the page or the input script fills.
+DirectSound buffers live in guest memory; a mixer thread mixes playing buffers into a ring of 44.1 kHz stereo float samples. The browser plays the ring through an AudioWorklet reading shared memory; the headless host can write it to a WAV file. DirectInput devices (keyboard, mouse) and window messages read one host input state that the page or the input script fills.
 
 ### Component 10: Hosts (`host/`)
 
 - **Shared start** (`host/main.c`): options (`--game`, `--exe`, `--save`, `--guest-root`, `--log`), loading the image and calling the entry point.
-- **Browser** (`host/web.c`, `host/web/`): `index.html` and `page.js`. The player picks their game folder; it is copied into OPFS once. The WebAssembly module runs with `PROXY_TO_PTHREAD` on a worker and mounts the OPFS folder. The canvas shows each presented frame. `animus serve` serves the build with the cross-origin isolation headers.
+- **Browser** (`host/web.c`, `host/web/`): `index.html`, `page.js` and `audio-worklet.js`. The player picks their game folder; it is copied into OPFS once. The WebAssembly module runs with `PROXY_TO_PTHREAD` on a worker and mounts the OPFS folder. The canvas shows each presented frame. `animus serve` serves the build with the cross-origin isolation headers.
 - **Headless** (`host/headless.c`): native or under Node. Options given as `--host key=value`: `frames`, `seconds`, `shots`, `shots_dir`, `input` (script file), `audio` (WAV file), `registry`. Presented frames are saved as PPM images.
 
 ### Component 11: Build (`tools/animus/build.py`)

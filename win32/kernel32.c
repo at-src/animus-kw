@@ -597,6 +597,9 @@ static void event_set(uint32_t h, int value, int pulse) {
     }
 }
 
+/* For other modules (DirectSound notifications, DirectInput events). */
+void event_signal(uint32_t handle) { event_set(handle, 1, 0); }
+
 WINAPI_FN(SetEvent) { event_set(ARG(0), 1, 0); RET(1, 1); }
 WINAPI_FN(ResetEvent) { event_set(ARG(0), 0, 0); RET(1, 1); }
 WINAPI_FN(PulseEvent) { event_set(ARG(0), 1, 1); RET(1, 1); }

@@ -5,6 +5,7 @@
 #include <emscripten/threading.h>
 #include <emscripten/wasmfs.h>
 
+#include "audio.h"
 #include "display.h"
 #include "win32.h"
 
@@ -32,6 +33,40 @@ void host_show_frame(const uint8_t *rgba, int w, int h, uint64_t frame) {
 }
 
 void host_poll_input(void) {}   /* the page calls input_key / input_mouse_* directly */
+
+/* ------------------------------------------------------------------ audio
+ *
+ * A ring of interleaved stereo floats in wasm memory; the page's AudioWorklet reads it. */
+
+#define RING_FRAMES 8192
+static float g_ring[RING_FRAMES * 2];
+static volatile int32_t g_ring_read, g_ring_write;
+static int32_t g_audio_info[4];
+
+EMSCRIPTEN_KEEPALIVE int32_t *animus_audio_info(void) {
+    g_audio_info[0] = (int32_t)(uintptr_t)g_ring;
+    g_audio_info[1] = RING_FRAMES;
+    g_audio_info[2] = (int32_t)(uintptr_t)&g_ring_read;
+    g_audio_info[3] = (int32_t)(uintptr_t)&g_ring_write;
+    return g_audio_info;
+}
+
+int host_audio_room(void) {
+    int32_t r = __atomic_load_n(&g_ring_read, __ATOMIC_ACQUIRE), w = g_ring_write;
+    int32_t used = (w - r + RING_FRAMES) % RING_FRAMES;
+    int32_t target = AUDIO_RATE / 10;           /* keep about 100 ms queued */
+    return used < target ? target - used : 0;
+}
+
+void host_audio_write(const float *stereo, int frames) {
+    int32_t w = g_ring_write;
+    for (int i = 0; i < frames; i++) {
+        g_ring[2 * w] = stereo[2 * i];
+        g_ring[2 * w + 1] = stereo[2 * i + 1];
+        w = (w + 1) % RING_FRAMES;
+    }
+    __atomic_store_n(&g_ring_write, w, __ATOMIC_RELEASE);
+}
 
 EMSCRIPTEN_KEEPALIVE void animus_key(int vk, int down) { input_key(vk, down); }
 EMSCRIPTEN_KEEPALIVE void animus_mouse_move(int x, int y) { input_mouse_move(x, y); }

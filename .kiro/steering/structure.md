@@ -28,7 +28,8 @@ animus/
 │   ├── process.c            # threads, the TIB, host-to-guest calls, handles, paths, logging, exit
 │   ├── win32.h              # what every Windows-layer file shares (WINAPI_FN, ARG, RET, TABLE)
 │   ├── com.h, com.c         # host COM objects: vtables of thunks
-│   └── display.h, display.c # the screen surface, frame presentation, shared input state
+│   ├── display.h, display.c # the screen surface, frame presentation, shared input state
+│   └── audio.h              # the mixed output the host plays
 ├── win32/                   # the Windows and DirectX layer, one file per DLL or API family
 │   ├── kernel32.c, user32.c, gdi32.c, system.c
 │   ├── ddraw.c, dsound.c, dinput.c, d3d8.c
@@ -38,7 +39,7 @@ animus/
 │   ├── main.c               # shared start: options, loading, the entry point
 │   ├── headless.c           # no window: frames, screenshots, input scripts (tests and agent runs)
 │   ├── web.c                # browser host: worker, canvas frames, input, audio
-│   └── web/                 # index.html, page.js
+│   └── web/                 # index.html, page.js, audio-worklet.js
 ├── knowledge/fixes.jsonl    # the learned-fix log, one general fix per line
 ├── profiles/<id>/           # one game's profile.toml and goals/*.toml (game facts only)
 ├── power/                   # the porting agent, packaged: plugin.json, dev.kiro/INSTRUCTIONS.md, dev.kiro/steering/

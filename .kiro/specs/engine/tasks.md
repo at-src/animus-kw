@@ -147,12 +147,12 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
   - [x] 13.3 DirectInput keyboard, mouse, joystick; gamepad mapping
     - _Requirements: 8.2_
 
-- [ ] 14. Browser host
+- [x] 14. Browser host
   - [x] 14.1 Page: folder picker, OPFS copy, canvas, worker start
     - _Requirements: 9.1, 9.2_
   - [x] 14.2 `serve.py` with COOP/COEP
     - _Requirements: 9.3_
-  - [ ] 14.3 Automated browser check that captures frames
+  - [x] 14.3 Automated browser check that captures frames
     - _Requirements: 9.2, 9.4_
 
 - [ ] 15. Port a 2D DirectDraw game with the agent

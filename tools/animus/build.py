@@ -65,8 +65,10 @@ def translate_image(pe: PEFile, gen_dir: Path, extra_entries=None) -> dict:
                      (ROOT / "tools" / "animus" / "analyse.py").read_bytes()
     key = hashlib.sha256(pe.data + translator_src + json.dumps(sorted(extra_entries or [])).encode()).hexdigest()
     stamp = gen_dir / "stamp.json"
-    if stamp.exists() and json.loads(stamp.read_text()).get("key") == key:
-        return json.loads(stamp.read_text())["stats"]
+    if stamp.exists():
+        saved = json.loads(stamp.read_text())
+        if saved.get("key") == key and "starts" in saved.get("stats", {}):
+            return saved["stats"]
     for old in gen_dir.glob("*.c"):
         old.unlink()
     analyser = analyse_pe(pe, extra_entries=extra_entries)

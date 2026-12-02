@@ -1,0 +1,19 @@
+[project]
+name = "animus"
+version = "0.1.0"
+description = "Ports 32-bit Windows games to the browser by static translation to WebAssembly"
+requires-python = ">=3.10"
+dependencies = ["capstone>=5.0"]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<9", "unicorn>=2.0", "keystone-engine>=0.9"]
+
+[project.scripts]
+animus = "animus.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["tools"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tools", "tests"]

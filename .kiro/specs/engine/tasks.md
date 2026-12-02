@@ -6,12 +6,12 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
 
 ## Tasks
 
-- [ ] 1. Repository skeleton
-  - [ ] 1.1 Folder layout, `.gitignore` for `work/`, `third_party/`, game folders and build output
+- [x] 1. Repository skeleton
+  - [x] 1.1 Folder layout, `.gitignore` for `work/`, `third_party/`, game folders and build output
     - _Requirements: 11.3_
-  - [ ] 1.2 Python package `tools/animus` with a `animus` command-line entry point
+  - [x] 1.2 Python package `tools/animus` with a `animus` command-line entry point
     - _Requirements: 11.3_
-  - [ ] 1.3 pytest configuration and a first passing test
+  - [x] 1.3 pytest configuration and a first passing test
     - _Requirements: 11.3_
 
 - [ ] 2. PE reader

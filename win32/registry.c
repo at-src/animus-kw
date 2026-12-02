@@ -3,7 +3,7 @@
 #include "win32.h"
 
 extern const ImportTable kernel32_imports, user32_imports, gdi32_imports, system_imports, ddraw_imports,
-    dsound_imports, dinput_imports;
+    dsound_imports, dinput_imports, d3d8_imports;
 void ddraw_register(void);
 void dsound_register(void);
 void dinput_register(void);
@@ -16,6 +16,7 @@ void register_all_imports(void) {
     import_register_table(&ddraw_imports);
     import_register_table(&dsound_imports);
     import_register_table(&dinput_imports);
+    import_register_table(&d3d8_imports);
     ddraw_register();
     dsound_register();
     dinput_register();

@@ -113,6 +113,7 @@ Interface: `program_from_analysis(pe, analyser) -> Program`, `translate_program(
 | `com.h`, `com.c` | Host COM objects: vtables of thunks and host records |
 | `display.h`, `display.c` | The screen surface, frame presentation and the shared input state |
 | `audio.h` | The mixed output the host plays |
+| `raster.h`, `raster.c` | The reference software rasterizer for Direct3D |
 
 **Host functions** are declared with one macro under their Windows name and listed in their file's import table:
 
@@ -132,9 +133,11 @@ kernel32 (files, memory, threads, sync objects, time, environment, locale, modul
 
 Surfaces are byte buffers in guest memory, so `Lock` returns a guest pointer. Supports 8- and 16-bit formats, palettes, colour-keyed blits, flips, clippers and `GetDC` for GDI drawing. One vtable per interface family covers versions 1, 2, 4 and 7. Each frame the presenter converts the primary surface to RGBA (through the palette for 8-bit) and hands it to the host display.
 
-### Component 8: Direct3D 8 (`win32/d3d8/`)
+### Component 8: Direct3D 8 (`win32/d3d8.c`, `win32/d3d_shader.c`, `runtime/raster.c`)
 
-The device records state and draw calls into a command stream. The browser backend replays the stream with WebGPU (Emscripten's `emdawnwebgpu` port). Vertex formats (FVF) become vertex layouts; fixed-function stages and shaders become WGSL generated from the current state, cached by a state key. Vertex and pixel shaders at version 1.x are translated from their bytecode to WGSL. Textures, including DXT1/3/5, upload as WebGPU textures (compressed formats where the device supports them, decompressed otherwise). Unimplemented render states and caps are logged by name.
+The device keeps the Direct3D state and turns draw calls into transformed, clipped triangles. The reference software rasterizer draws them into the back buffer: depth test, texturing with filtering and wrap/clamp, two texture stages, alpha test and blending, culling and near clipping. It runs the same everywhere, so headless runs and screenshots match the browser. Vertex formats (FVF) are read per vertex. Fixed-function stages run in the rasterizer. Vertex and pixel shaders at version 1.x run in an interpreter over their bytecode, per vertex and per pixel. Textures include DXT1/3/5, decompressed on load. Unimplemented render states and caps are logged by name.
+
+A WebGPU backend that replays the same triangles on the GPU in the browser is planned for when the frame cost calls for it (task 12.7).
 
 ### Component 9: Sound and input (`win32/dsound.c`, `win32/dinput.c`, `host/web/audio-worklet.js`)
 

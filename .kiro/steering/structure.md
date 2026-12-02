@@ -31,10 +31,11 @@ animus/
 │   ├── win32.h              # what every Windows-layer file shares (WINAPI_FN, ARG, RET, TABLE)
 │   ├── com.h, com.c         # host COM objects: vtables of thunks
 │   ├── display.h, display.c # the screen surface, frame presentation, shared input state
-│   └── audio.h              # the mixed output the host plays
+│   ├── audio.h              # the mixed output the host plays
+│   └── raster.h, raster.c   # reference software rasterizer for Direct3D
 ├── win32/                   # the Windows and DirectX layer, one file per DLL or API family
 │   ├── kernel32.c, user32.c, gdi32.c, system.c
-│   ├── ddraw.c, dsound.c, dinput.c, d3d8.c
+│   ├── ddraw.c, dsound.c, dinput.c, d3d8.c, d3d_shader.h, d3d_shader.c
 │   ├── font5x7.h            # the GDI fallback font
 │   └── registry.c           # every import table and COM class, registered by name
 ├── host/                    # process start and the hosts

@@ -35,7 +35,7 @@ inclusion: always
 ## Windows and DirectX
 
 - Host functions are reached through thunk addresses written into the import table. COM objects are guest-visible vtables of thunks.
-- Graphics draw into surfaces in guest memory. Direct3D 8 renders through WebGPU in the browser, with fixed-function stages and shaders translated to WGSL.
+- Graphics draw into surfaces in guest memory. Direct3D 8 draws through the reference software rasterizer and a shader 1.x interpreter.
 - Audio is mixed by the engine into 44.1 kHz stereo floats; the browser plays them in an audio worklet.
 - Files: the game folder is mapped to a guest drive path, case-insensitively. Saves go to a separate folder. In the browser, the game folder lives in the origin's private file system.
 

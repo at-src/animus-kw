@@ -1,0 +1,84 @@
+/* Reference software rasterizer for Direct3D: screen-space triangles with depth, texture
+ * stages, alpha test and blending, drawn into a colour buffer in guest memory. */
+#ifndef ANIMUS_RASTER_H
+#define ANIMUS_RASTER_H
+
+#include <stdint.h>
+
+#define R_MAX_TEX 8
+
+/* A vertex after transformation: x, y in pixels, z in 0..1, rhw = 1/w for perspective. */
+typedef struct RVertex {
+    float x, y, z, rhw;
+    float diffuse[4];          /* r, g, b, a in 0..1 */
+    float specular[4];
+    float tex[R_MAX_TEX][4];
+    float fog;
+} RVertex;
+
+/* A texture decoded to 32-bit ARGB, all mip levels. */
+typedef struct RTexture {
+    int w, h, levels;
+    uint32_t *level[16];
+    int lw[16], lh[16];
+} RTexture;
+
+typedef struct RStage {
+    int colorop, colorarg1, colorarg2, colorarg0;
+    int alphaop, alphaarg1, alphaarg2, alphaarg0;
+    int result_temp;
+    int texcoord;              /* which vertex texture coordinate set */
+    int address_u, address_v;  /* 1 wrap, 2 mirror, 3 clamp, 4 border */
+    int mag, min, mip;         /* 1 point, 2 linear */
+    uint32_t border;
+    const RTexture *texture;
+} RStage;
+
+/* Pixel shader hook: computes the colour from interpolated inputs; returns 0 to discard. */
+typedef struct RPixelIn {
+    const float *diffuse, *specular;
+    const float (*tex)[4];
+    const RStage *stages;
+} RPixelIn;
+typedef int (*RPixelShader)(void *ctx, const RPixelIn *in, float out[4]);
+
+typedef struct RState {
+    int zenable, zwrite, zfunc;
+    int alphablend, srcblend, destblend, blendop;
+    int alphatest, alpharef, alphafunc;
+    int cull;                  /* 1 none, 2 cw, 3 ccw */
+    int shade_flat;
+    int specular;
+    int fog, fog_mode;
+    float fog_color[4];
+    float fog_start, fog_end, fog_density;
+    int fill_wireframe;
+    uint32_t tfactor;
+    uint32_t color_write_mask;
+    RStage stage[R_MAX_TEX];
+    RPixelShader ps;
+    void *ps_ctx;
+} RState;
+
+typedef struct RTarget {
+    uint32_t color_addr;       /* guest address */
+    int w, h, pitch;
+    int format;                /* 22 X8R8G8B8, 21 A8R8G8B8, 23 R5G6B5, 24 X1R5G5B5, 25 A1R5G5B5 */
+    float *depth;              /* w * h, host memory; may be NULL */
+    int vx, vy, vw, vh;        /* viewport for scissoring */
+} RTarget;
+
+void r_triangle(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b, const RVertex *c);
+void r_line(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b);
+void r_point(const RTarget *t, const RState *s, const RVertex *a);
+void r_clear(const RTarget *t, int has_rect, int l, int tp, int r, int b, int color, uint32_t argb, int depth, float z);
+
+/* Texture sampling used by the fixed-function stages and pixel shaders. */
+void r_sample(const RStage *st, float u, float v, float lod, float out[4]);
+
+/* Pixel format helpers. */
+uint32_t r_read_argb(uint32_t addr, int format);
+void r_write_argb(uint32_t addr, int format, uint32_t argb);
+int r_bytes_per_pixel(int format);
+
+#endif

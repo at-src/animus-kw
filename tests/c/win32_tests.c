@@ -384,6 +384,97 @@ static void test_dinput(void) {
     input_mouse_button(0, 0);
 }
 
+/* ------------------------------------------------------------------ Direct3D 8 */
+
+static uint32_t f32(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
+
+static int frame_pixel(int x, int y, int ch) { return g_last_frame[(y * g_last_w + x) * 4 + ch]; }
+
+static void test_d3d8(void) {
+    uint32_t d3d = call("d3d8.dll", "Direct3DCreate8", 1, 220);
+    CHECK(d3d != 0);
+    uint32_t caps = buf(256);
+    CHECK(method(d3d, 13, 3, 0, 1, caps) == 0);                   /* GetDeviceCaps */
+    uint32_t pp = buf(52);
+    W32(pp, 320); W32(pp + 4, 240); W32(pp + 8, 22); W32(pp + 12, 1); W32(pp + 20, 1);
+    W32(pp + 28, 1); W32(pp + 32, 1); W32(pp + 36, 80);           /* windowed, auto depth D16 */
+    uint32_t pdev = buf(4);
+    CHECK(method(d3d, 15, 6, 0, 1, 0x10010, 0x40, pp, pdev) == 0); /* CreateDevice */
+    uint32_t dev = R32(pdev);
+
+    /* Clear to blue, draw a red pre-transformed triangle, present. */
+    CHECK(method(dev, 36, 6, 0, 0, 3, 0xff0000ffu, f32(1.0f), 0) == 0);
+    CHECK(method(dev, 34, 0) == 0);                               /* BeginScene */
+    CHECK(method(dev, 76, 1, 0x4 | 0x40) == 0);                   /* SetVertexShader(XYZRHW | DIFFUSE) */
+    method(dev, 50, 2, 137, 0);                                   /* LIGHTING off */
+    uint32_t tri = buf(3 * 20);
+    float v[3][4] = { {40, 200, 0.5f, 1}, {160, 20, 0.5f, 1}, {280, 200, 0.5f, 1} };
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < 4; k++) W32(tri + 20 * (uint32_t)i + 4 * (uint32_t)k, f32(v[i][k]));
+        W32(tri + 20 * (uint32_t)i + 16, 0xffff0000u);
+    }
+    CHECK(method(dev, 72, 4, 4, 1, tri, 20) == 0);                /* DrawPrimitiveUP(TRIANGLELIST) */
+    CHECK(method(dev, 35, 0) == 0);                               /* EndScene */
+    uint64_t before = g_frames_shown;
+    CHECK(method(dev, 15, 4, 0, 0, 0, 0) == 0);                   /* Present */
+    CHECK(g_frames_shown == before + 1 && g_last_w == 320 && g_last_h == 240);
+    CHECK(frame_pixel(160, 150, 0) == 255 && frame_pixel(160, 150, 2) == 0);   /* red inside */
+    CHECK(frame_pixel(10, 10, 2) == 255 && frame_pixel(10, 10, 0) == 0);       /* blue outside */
+
+    /* Transformed geometry: an XYZ triangle through identity world/view and an orthographic
+     * projection, coloured by a texture. */
+    uint32_t ptex = buf(4);
+    CHECK(method(dev, 20, 7, 2, 2, 1, 0, 21, 1, ptex) == 0);       /* CreateTexture 2x2 A8R8G8B8 */
+    uint32_t lr = buf(8);
+    CHECK(method(R32(ptex), 16, 4, 0, lr, 0, 0) == 0);             /* LockRect */
+    for (int y = 0; y < 2; y++)
+        for (int x = 0; x < 2; x++) W32(R32(lr + 4) + (uint32_t)(y * (int)R32(lr) + 4 * x), 0xff00ff00u);
+    method(R32(ptex), 17, 1, 0);                                   /* UnlockRect */
+    CHECK(method(dev, 61, 2, 0, R32(ptex)) == 0);                  /* SetTexture */
+    method(dev, 63, 3, 0, 1, 2);                                   /* COLOROP SELECTARG1 */
+    CHECK(method(dev, 36, 6, 0, 0, 3, 0xff000000u, f32(1.0f), 0) == 0);
+    method(dev, 76, 1, 0x2 | 0x100);                               /* XYZ | TEX1 */
+    method(dev, 50, 2, 22, 1);                                     /* CULL none */
+    uint32_t q = buf(3 * 20);
+    float p[3][5] = { {-0.5f, -0.5f, 0.5f, 0, 1}, {0, 0.5f, 0.5f, 0.5f, 0}, {0.5f, -0.5f, 0.5f, 1, 1} };
+    for (int i = 0; i < 3; i++) for (int k = 0; k < 5; k++) W32(q + 20 * (uint32_t)i + 4 * (uint32_t)k, f32(p[i][k]));
+    CHECK(method(dev, 72, 4, 4, 1, q, 20) == 0);
+    method(dev, 15, 4, 0, 0, 0, 0);
+    CHECK(frame_pixel(160, 130, 1) == 255 && frame_pixel(160, 130, 0) == 0);   /* green texture in the middle */
+    CHECK(frame_pixel(5, 5, 1) == 0);
+
+    /* A vertex shader: oPos = v0, oD0 = c0 (yellow). */
+    uint32_t decl = buf(16);
+    W32(decl, 0x20000000u);                                        /* STREAM(0) */
+    W32(decl + 4, 0x40020000u);                                    /* REG(0, FLOAT3) */
+    W32(decl + 8, 0xffffffffu);
+    uint32_t code = buf(32);
+    W32(code, 0xfffe0101u);
+    W32(code + 4, 0x00000001u); W32(code + 8, 0xc00f0000u); W32(code + 12, 0x90e40000u);   /* mov oPos, v0 */
+    W32(code + 16, 0x00000001u); W32(code + 20, 0xd00f0000u); W32(code + 24, 0xa0e40000u); /* mov oD0, c0 */
+    W32(code + 28, 0x0000ffffu);
+    uint32_t pvs = buf(4);
+    CHECK(method(dev, 75, 4, decl, code, pvs, 0) == 0);           /* CreateVertexShader */
+    CHECK(R32(pvs) & 1);
+    method(dev, 76, 1, R32(pvs));
+    uint32_t col = buf(16);
+    W32(col, f32(1)); W32(col + 4, f32(1)); W32(col + 8, f32(0)); W32(col + 12, f32(1));
+    method(dev, 79, 3, 0, col, 1);                                 /* SetVertexShaderConstant */
+    method(dev, 61, 2, 0, 0);                                      /* no texture */
+    method(dev, 63, 3, 0, 1, 3);                                   /* COLOROP SELECTARG2 (current = diffuse) */
+    uint32_t pvb = buf(4);
+    CHECK(method(dev, 23, 5, 36, 0, 0, 1, pvb) == 0);              /* CreateVertexBuffer */
+    uint32_t vbmem = buf(4);
+    method(R32(pvb), 11, 4, 0, 36, vbmem, 0);                       /* Lock */
+    for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) W32(R32(vbmem) + 12 * (uint32_t)i + 4 * (uint32_t)k, f32(p[i][k]));
+    method(R32(pvb), 12, 0);
+    CHECK(method(dev, 83, 3, 0, R32(pvb), 12) == 0);               /* SetStreamSource */
+    method(dev, 36, 6, 0, 0, 3, 0xff000000u, f32(1.0f), 0);
+    CHECK(method(dev, 70, 3, 4, 0, 1) == 0);                       /* DrawPrimitive */
+    method(dev, 15, 4, 0, 0, 0, 0);
+    CHECK(frame_pixel(160, 130, 0) == 255 && frame_pixel(160, 130, 1) == 255 && frame_pixel(160, 130, 2) == 0);
+}
+
 int main(void) {
     if (memory_init() != 0) return 2;
     register_all_imports();
@@ -396,6 +487,7 @@ int main(void) {
     test_ddraw();
     test_dsound();
     test_dinput();
+    test_d3d8();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

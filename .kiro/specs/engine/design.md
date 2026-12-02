@@ -104,25 +104,22 @@ Interface: `program_from_analysis(pe, analyser) -> Program`, `translate_program(
 
 | File | Role |
 |---|---|
-| `cpu.h` | `Cpu`, memory macros, flag and x87 helpers used by generated code |
-| `memory.c` | One guest arena (size from the profile, default 1 GB) and a page map |
-| `loader.c` | Map sections from the embedded image, apply relocations, build the IAT with thunk addresses, run TLS callbacks |
-| `dispatch.c` | Guest address → function lookup; thunk addresses → host functions; miss reporting |
-| `heap.c` | Guest heap (HeapAlloc, GlobalAlloc, LocalAlloc, VirtualAlloc) on the arena |
-| `thread.c` | Guest threads on host threads, TEB/TIB with TLS slots and the SEH chain head |
-| `seh.c` | Exception frame chain walk for RaiseException and faults the guest handles |
-| `callback.c` | Host-to-guest calls (window procedures, enumeration callbacks) |
-| `log.c` | Structured JSON-lines log: import first calls, stubs hit, misses, traps, crashes |
+| `cpu.h`, `cpu.c` | `Cpu`, memory access, flag and x87 helpers used by generated code |
+| `memory.c` | The guest address space: one arena, the guest heap, page-granular allocations (VirtualAlloc) and fixed areas |
+| `loader.c` | Map sections from the embedded image, apply relocations, bind imports to thunk addresses, run TLS callbacks |
+| `dispatch.h`, `dispatch.c` | Guest address → function lookup; thunk addresses → host functions; `runtime_fatal` with registers and guest stack |
+| `process.c` | Guest threads on host threads, the TIB with TLS slots and the exception chain head, host-to-guest calls (`guest_call`), handles, path mapping, the JSON-lines log, process exit |
+| `win32.h` | What every Windows-layer file shares: `WINAPI_FN`, `ARG`, `RET`, `RET_CDECL`, `TABLE`, `IMPORT` |
 
-**Host functions** are declared with one macro that also feeds the import registry:
+**Host functions** are declared with one macro under their Windows name and listed in their file's import table:
 
 ```c
-WINAPI(kernel32, GetTickCount, 0) {      /* DLL, name, argument bytes */
-    return clock_ms();
-}
+WINAPI_FN(GetTickCount) { RET(0, clock_ms()); }    /* stdcall: RET(argument count, value) */
+
+TABLE(kernel32_imports, IMPORT(K32, GetTickCount), ...)
 ```
 
-A generator collects these into `win32/imports.json` (used by the survey) and the thunk table (used by the loader).
+`win32/registry.c` collects every table so the loader binds imports by name. An import with no host function is bound to a stub that stops with the DLL and the function name.
 
 ### Component 6: Windows layer (`win32/`)
 
@@ -142,12 +139,13 @@ DirectSound buffers live in guest memory; a mixer thread mixes playing buffers i
 
 ### Component 10: Hosts (`host/`)
 
+- **Shared start** (`host/main.c`): options (`--game`, `--exe`, `--save`, `--guest-root`, `--log`), loading the image and calling the entry point.
 - **Browser** (`host/web/`): `index.html` and `animus.js`. The player picks their game folder; it is copied into OPFS once. The wasm module runs with `-sPROXY_TO_PTHREAD` on a worker, WasmFS mounts the OPFS folder read-only and a save folder read-write. The canvas shows each presented frame. `serve.py` serves the build with COOP/COEP headers.
-- **Headless** (`host/node/`): the same wasm with NODERAWFS, so it reads the game folder from disk. Options: `--frames N`, `--input script`, `--shots 100,500`, `--log file`. DirectDraw frames are saved as PNG. Direct3D 8 frames are checked in the browser through an automated Chromium-based browser session, because Node has no WebGPU.
+- **Headless** (`host/headless.c`): native or under Node. Options given as `--host key=value`: `frames`, `seconds`, `shots`, `shots_dir`, `input` (script file), `audio` (WAV file), `registry`. Presented frames are saved as PPM images.
 
 ### Component 11: Build (`tools/animus/build.py`)
 
-`animus build <profile>` runs analyse and translate when their inputs changed, then compiles the engine and the translation with emcc in parallel, and links two outputs: `work/<id>/web/` (browser) and `work/<id>/node/` (headless). Engine objects are shared between games. A native debug build with clang is optional when a native compiler exists.
+`animus build <id> --target native|node|web` analyses and translates when their inputs changed, then compiles the engine and the translation in parallel and links one output in `work/<id>/build/`. Native builds use the bundled clang (`python -m ziglang cc`); Node and browser builds use Emscripten with threads.
 
 ## Data Models
 
@@ -167,6 +165,17 @@ DirectSound buffers live in guest memory; a mixer thread mixes playing buffers i
 ```
 
 The translator never re-reads the executable for code; it reads data sections from the executable at build time to embed them.
+
+### Guest address space
+
+| Range | Use |
+|---|---|
+| below `0x20000000` | images at their preferred bases |
+| `0x20000000`-`0x40000000` | guest heap |
+| up to `0x58000000` | VirtualAlloc |
+| up to `0x5c000000` | thread stacks |
+| up to `0x60000000` | TIBs and other fixed areas |
+| `0xfff00000` and up | thunk addresses for host functions |
 
 ### Profile (`profiles/<id>/profile.toml`)
 
@@ -258,6 +267,7 @@ Builds, the browser page, the repository and the learned-fix log contain no game
 | Linux (x86-64) | development, build and test platform | build |
 | Python 3.10+ | tools | build |
 | Capstone | x86 decoding in the analyser | build |
+| ziglang (bundled clang) | native builds | build |
 | Emscripten | C to WebAssembly | build |
 | Node.js | headless host, tests | build/test |
 | pytest, Unicorn, Keystone | tests | test |

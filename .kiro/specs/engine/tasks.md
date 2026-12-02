@@ -78,21 +78,21 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
     - _Requirements: 9.2, 10.1_
 
 - [ ] 8. Runtime
-  - [ ] 8.1 Guest arena, loader, relocations, IAT thunks
+  - [x] 8.1 Guest arena, loader, relocations, IAT thunks
     - _Requirements: 4.1, 4.2, 4.3_
-  - [ ] 8.2 Dispatch, miss reporting, crash report with guest return addresses
+  - [x] 8.2 Dispatch, miss reporting, crash report with guest return addresses
     - **Property 3: Dispatch never guesses**
     - **Property 4: Every stop can be diagnosed**
     - **Validates: Requirements 3.4, 3.5, 4.6**
-  - [ ] 8.3 `WINAPI` macro, import registry generator, stubs that stop with the name
+  - [x] 8.3 `WINAPI` macro, import registry generator, stubs that stop with the name
     - _Requirements: 4.3_
-  - [ ] 8.4 Heap, TEB/TIB, TLS, guest threads
+  - [x] 8.4 Heap, TEB/TIB, TLS, guest threads
     - _Requirements: 4.4_
-  - [ ] 8.5 Host-to-guest callbacks
+  - [x] 8.5 Host-to-guest callbacks
     - _Requirements: 4.4, 5.4_
   - [ ] 8.6 SEH frame chain and RaiseException
     - _Requirements: 4.5_
-  - [ ] 8.7 JSON-lines log
+  - [x] 8.7 JSON-lines log
     - _Requirements: 5.5_
 
 - [ ] 9. Headless host
@@ -104,7 +104,7 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
     - _Requirements: 10.3_
 
 - [ ] 10. Windows layer
-  - [ ] 10.1 kernel32: files with case-insensitive mapping and save overlay, memory, sync objects, time, environment, modules
+  - [x] 10.1 kernel32: files with case-insensitive mapping and save overlay, memory, sync objects, time, environment, modules
     - _Requirements: 5.1, 5.2_
   - [ ] 10.2 user32: windows, message queue, input state, timers
     - _Requirements: 5.1, 5.4_

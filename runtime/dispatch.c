@@ -12,6 +12,7 @@ static HostFn g_thunk_fns[THUNK_MAX];
 static const char *g_thunk_names[THUNK_MAX];
 static uint32_t g_thunk_count;
 
+uint32_t g_current_thunk;           /* the thunk the current host call came through */
 jmp_buf *g_fatal_recovery;           /* set by tests and the headless host */
 const char *g_fatal_kind;
 uint32_t g_fatal_addr;
@@ -45,10 +46,21 @@ GuestFn dispatch_lookup(uint32_t addr) {
     return NULL;
 }
 
+static const char *json_safe(const char *s) {
+    static char buf[512];
+    size_t j = 0;
+    for (; s && *s && j + 3 < sizeof buf; s++) {
+        if (*s == '"' || *s == '\\') buf[j++] = '\\';
+        buf[j++] = (unsigned char)*s < 0x20 ? ' ' : *s;
+    }
+    buf[j] = 0;
+    return buf;
+}
+
 void runtime_fatal(Cpu *c, const char *kind, uint32_t addr, const char *detail) {
     fprintf(stderr, "{\"event\":\"fatal\",\"kind\":\"%s\",\"addr\":%u,\"detail\":\"%s\","
             "\"eax\":%u,\"ecx\":%u,\"edx\":%u,\"ebx\":%u,\"esp\":%u,\"ebp\":%u,\"esi\":%u,\"edi\":%u}\n",
-            kind, addr, detail ? detail : "", c->eax, c->ecx, c->edx, c->ebx, c->esp, c->ebp, c->esi, c->edi);
+            kind, addr, json_safe(detail), c->eax, c->ecx, c->edx, c->ebx, c->esp, c->ebp, c->esi, c->edi);
     g_fatal_kind = kind;
     g_fatal_addr = addr;
     if (g_fatal_recovery) longjmp(*g_fatal_recovery, 1);
@@ -57,6 +69,7 @@ void runtime_fatal(Cpu *c, const char *kind, uint32_t addr, const char *detail) 
 
 void call_indirect(Cpu *c, uint32_t target) {
     if (is_thunk(target)) {
+        g_current_thunk = target;
         g_thunk_fns[(target - THUNK_BASE) / 4u](c);
         return;
     }
@@ -72,6 +85,7 @@ void call_indirect(Cpu *c, uint32_t target) {
 
 void jump_indirect(Cpu *c, uint32_t target, uint32_t from) {
     if (is_thunk(target)) {
+        g_current_thunk = target;
         g_thunk_fns[(target - THUNK_BASE) / 4u](c);
         return;
     }

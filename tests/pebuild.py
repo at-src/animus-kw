@@ -26,6 +26,8 @@ def assemble(source: str, address: int) -> bytes:
     import keystone
 
     ks = keystone.Ks(keystone.KS_ARCH_X86, keystone.KS_MODE_32)
+    # The assembler does not accept comments; drop anything after ';' on each line.
+    source = "\n".join(line.split(";", 1)[0] for line in source.splitlines())
     encoding, _count = ks.asm(source, address)
     return bytes(encoding or [])
 

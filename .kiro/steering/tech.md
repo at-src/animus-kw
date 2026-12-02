@@ -28,7 +28,7 @@ inclusion: always
 
 ## Toolchains
 
-- **Native:** an optional Linux debug build with clang, when a native compiler exists.
+- **Native:** a Linux binary built with the bundled clang from the `ziglang` Python package (`python -m ziglang cc`), for fast headless runs and debugging.
 - **Node and browser:** Emscripten (`emcc`) with threads (`-pthread`, `PROXY_TO_PTHREAD` in the browser). The browser build needs cross-origin isolation, which `animus serve` sets.
 - `animus setup` installs Emscripten and the Node helpers into `third_party/`.
 

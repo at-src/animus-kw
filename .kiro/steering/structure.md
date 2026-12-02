@@ -18,18 +18,17 @@ animus/
 ├── runtime/                 # what translated code runs on
 │   ├── cpu.h, cpu.c         # Cpu state, guest memory access, flag arithmetic, x87 helpers
 │   ├── dispatch.h, dispatch.c # guest address → function, thunks → host functions, fatal reporting
-│   ├── memory.c             # one guest arena and a page map
-│   ├── heap.c               # guest heap on the arena
-│   ├── thread.c             # guest threads, the TEB/TIB with TLS slots
-│   ├── seh.c                # exception frame chain walk
-│   ├── callback.c           # host-to-guest calls
-│   ├── log.c                # the JSON-lines log
-│   └── loader.c             # PE images into guest memory, imports bound to host functions
+│   ├── memory.c             # the guest address space: arena, heap, page allocations, fixed areas
+│   ├── loader.c             # PE images into guest memory, imports bound to host functions
+│   ├── process.c            # threads, the TIB, host-to-guest calls, handles, paths, logging, exit
+│   └── win32.h              # what every Windows-layer file shares (WINAPI_FN, ARG, RET, TABLE)
 ├── win32/                   # the Windows and DirectX layer, one file per DLL or API family
 │   ├── kernel32.c, user32.c, gdi32.c, system.c
-│   └── ddraw.c, dsound.c, dinput.c, d3d8.c
+│   ├── ddraw.c, dsound.c, dinput.c, d3d8.c
+│   └── registry.c           # every import table and COM class, registered by name
 ├── host/                    # process start and the hosts
-│   ├── node/                # headless host under Node: frames, screenshots, input scripts
+│   ├── main.c               # shared start: options, loading, the entry point
+│   ├── headless.c           # no window: frames, screenshots, input scripts (tests and agent runs)
 │   └── web/                 # index.html, animus.js
 ├── knowledge/fixes.jsonl    # the learned-fix log, one general fix per line
 ├── profiles/<id>/           # one game's profile.toml and goals/*.toml (game facts only)

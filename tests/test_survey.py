@@ -105,3 +105,14 @@ def test_cli_missing_path(capsys):
 def test_real_system_executable():
     r = survey_file(os.path.join(SYSWOW64, "notepad.exe"), REGISTRY)
     assert r.machine == "x86" and r.imports_total > 0
+
+
+def test_host_coverage_is_read_from_the_windows_layer():
+    # engine 1.2: the survey knows which imports the host implements without a generated file.
+    from animus.survey import scan_host_imports
+    reg = scan_host_imports()
+    assert "GetTickCount" in reg["kernel32.dll"]
+    assert "DirectDrawCreate" in reg["ddraw.dll"]
+    assert "Direct3DCreate8" in reg["d3d8.dll"]
+    assert "GetComputerNameA" in reg["kernel32.dll"]   # literal DLL name in IMPORT(...)
+    assert sum(len(v) for v in reg.values()) > 300

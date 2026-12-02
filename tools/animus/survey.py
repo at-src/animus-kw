@@ -91,10 +91,29 @@ class ExeReport:
     version: dict = field(default_factory=dict)
 
 
+_DLL_MACRO = re.compile(r'^#define\s+([A-Z0-9_]+)\s+"([A-Za-z0-9_]+\.dll)"', re.M)
+_IMPORT = re.compile(r'\bIMPORT\(\s*("?[A-Za-z0-9_.]+"?)\s*,\s*([A-Za-z0-9_]+)\s*\)')
+
+
+def scan_host_imports(win32_dir: Path = REPO_ROOT / "win32") -> dict[str, set[str]]:
+    """DLL -> names the host implements, read from the IMPORT(...) entries in win32/*.c."""
+    found: dict[str, set[str]] = {}
+    for src in sorted(win32_dir.glob("*.c")):
+        text = src.read_text(encoding="utf-8", errors="replace")
+        macros = {m.group(1): m.group(2).lower() for m in _DLL_MACRO.finditer(text)}
+        for m in _IMPORT.finditer(text):
+            dll = m.group(1)
+            dll = dll.strip('"').lower() if dll.startswith('"') else macros.get(dll)
+            if dll:
+                found.setdefault(dll, set()).add(m.group(2))
+    return found
+
+
 def load_registry(path: Path = IMPORT_REGISTRY) -> dict[str, set[str]]:
-    """DLL -> names the host implements. Empty when the registry does not exist yet."""
+    """DLL -> names the host implements: from `path` when it exists, otherwise read from
+    the Windows layer's sources."""
     if not path.exists():
-        return {}
+        return scan_host_imports()
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     return {dll.lower(): set(names) for dll, names in data.items()}

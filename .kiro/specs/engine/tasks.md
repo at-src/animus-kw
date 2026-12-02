@@ -29,7 +29,7 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
     - _Requirements: 1.1, 1.2, 1.3_
   - [x] 3.2 Protection and packer signatures
     - _Requirements: 1.4, 11.2_
-  - [x] 3.3 Host coverage from `win32/imports.json`
+  - [x] 3.3 Host coverage from the Windows layer's import tables
     - _Requirements: 1.2_
   - [x] 3.4 GO / HARD / STOP verdict, text and JSON output
     - _Requirements: 1.5, 1.6_

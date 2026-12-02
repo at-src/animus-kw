@@ -49,7 +49,7 @@ Our own parser for the PE32 format: DOS and NT headers, optional header, data di
 
 ### Component 2: Survey (`tools/animus/survey.py`)
 
-Uses the PE reader. Reports architecture, sections with entropy, imports, the graphics API from the imported DLLs (and `LoadLibrary` strings for DLLs loaded at run time), and host coverage: the imports the host implements, read from the import registry `win32/imports.json`.
+Uses the PE reader. Reports architecture, sections with entropy, imports, the graphics API from the imported DLLs (and `LoadLibrary` strings for DLLs loaded at run time), and host coverage: the imports the host implements, read from the `IMPORT` entries of the Windows layer's import tables in `win32/*.c` (or from `win32/imports.json` when that file exists).
 
 Verdict rules:
 

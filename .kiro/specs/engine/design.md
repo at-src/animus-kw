@@ -84,20 +84,21 @@ L_00401000:
     PUSH32(c, c->ebp);
     c->ebp = c->esp;
     ...
-    CALL(c, 0x00401234, g_00401234, 0x0040100f);   /* push return address, call */
+    PUSH32(c, 0x0040100fu); g_00401234(c);          /* direct call to a known function */
     ...
-    RET(c, 0);                                     /* pop, check, return */
+    c->esp += 4u; return;                           /* ret */
 }
 ```
 
-- **State**: `Cpu` holds the eight 32-bit registers, segment bases for FS, the flag state, the x87 state and a pointer to the guest memory base.
-- **Memory**: `R32(c, addr)`, `W32(c, addr, v)` and the 8- and 16-bit forms read and write guest memory at `mem_base + addr`. A debug build checks bounds.
-- **Flags**: lazy. Each flag-setting instruction stores its operation kind, operands and result; `CF(c)`, `ZF(c)`, `SF(c)`, `OF(c)`, `PF(c)`, `AF(c)` compute on demand. Instructions that read all flags (`pushf`, `lahf`, `adc` chains) materialise them.
+- **State**: `Cpu` holds the eight 32-bit registers, the FS base, the flags, the x87 state and the host thread record. Guest memory is one arena; `R32(addr)`, `W32(addr, v)` and the 8- and 16-bit forms read and write it with a bounds check.
+- **Flags**: each flag is a byte in `Cpu`, set by the arithmetic helpers in `runtime/cpu.h`; PF is computed on demand from `pf_src`, the low byte of the last result. `pushfd`/`lahf` assemble EFLAGS from the bytes and `popfd`/`sahf` split it back.
 - **x87**: eight `double` registers, a top-of-stack index, the control, status and tag words. Precision is double, not 80-bit extended; this is a documented approximation.
-- **Control flow**: blocks become labels and `goto`. Conditional jumps become `if (...) goto`. Jump tables become `switch`. A direct call to a known function is a C call; a call through a register or memory goes through `dispatch(c, target)`.
-- **Returns**: `CALL` pushes the guest return address and calls the function. `RET` pops the address. If the popped address is not the one the caller pushed, the runtime continues through dispatch at the popped address (handles code that rewrites its return address).
-- **Unsupported instructions** become `trap_unsupported(c, addr, "mnemonic")`.
+- **Control flow**: blocks become labels and `goto`. Conditional jumps become `if (...) goto`. Jump tables become `switch`. A direct call to a known function is a C call; a call or jump through a register or memory goes through `call_indirect` or `jump_indirect`.
+- **Returns**: `call` pushes the guest return address and calls the C function; `ret` pops it and returns from the C function.
+- **Unsupported instructions** become `guest_trap(c, addr, "unsupported: <mnemonic> <operands>")`, counted in the build statistics.
 - **Output**: functions are split into chunk files of about 20,000 lines each, plus `dispatch_table.c` mapping guest addresses to functions (sorted array, binary search).
+
+Interface: `program_from_analysis(pe, analyser) -> Program`, `translate_program(program, functions, chunk_lines) -> (files, stats)`.
 
 ### Component 5: Runtime (`runtime/`)
 

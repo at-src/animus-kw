@@ -13,7 +13,7 @@ fileMatchPattern: ["tools/animus/x86/**", "tools/animus/analyse.py", "runtime/cp
 
 ## Flags
 
-- Flags are evaluated lazily: `Cpu` keeps the last flag-setting operation with its operands and result, and a flag is computed only when an instruction reads it.
+- One byte per flag in `Cpu` (`cf`, `zf`, `sf`, `of`, `af`), set by the instruction that defines them. Parity comes from `pf_src`, the low byte of the last result, through `PF(c)`.
 - Flags follow the Intel manual exactly, including the ones it calls undefined where the reference engine fixes a value that real code reads (`imul`, shifts and rotates by more than one).
 - An instruction that leaves a flag unchanged must not write it.
 

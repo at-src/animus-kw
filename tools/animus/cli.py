@@ -23,7 +23,37 @@ def build_parser() -> argparse.ArgumentParser:
                    help="an extra function entry point (repeatable); hex with 0x")
     p.set_defaults(run=_cmd_analyse)
 
+    p = sub.add_parser("translate", help="translate an executable's functions to C")
+    p.add_argument("exe", help="the game executable")
+    p.add_argument("-o", "--out", default="gen", help="output folder (default gen)")
+    p.add_argument("--entry", action="append", type=lambda s: int(s, 0), default=[],
+                   help="an extra function entry point (repeatable)")
+    p.set_defaults(run=_cmd_translate)
+
     return parser
+
+
+def _cmd_translate(args) -> int:
+    import os
+
+    from .analyse import analyse_pe
+    from .pe import PEFile
+    from .x86.translate import program_from_analysis, translate_program
+
+    pe = PEFile.load(args.exe)
+    analyser = analyse_pe(pe, extra_entries=args.entry)
+    program, functions = program_from_analysis(pe, analyser)
+    files, stats = translate_program(program, functions)
+    os.makedirs(args.out, exist_ok=True)
+    for name, text in files.items():
+        with open(os.path.join(args.out, name), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    print(f"{stats['functions']} functions, {stats['instructions']} instructions, "
+          f"{len(files)} files -> {args.out}")
+    if stats["unsupported"]:
+        top = sorted(stats["unsupported"].items(), key=lambda kv: -kv[1])[:15]
+        print("unsupported: " + ", ".join(f"{k} x{v}" for k, v in top))
+    return 0
 
 
 def _cmd_analyse(args) -> int:

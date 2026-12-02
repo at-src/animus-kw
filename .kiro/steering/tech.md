@@ -23,7 +23,7 @@ inclusion: always
 ## Translation
 
 - Static: every guest function found by the analyser becomes one C function, `void g_XXXXXXXX(Cpu *c)`, before the game runs. Nothing is interpreted or compiled at run time.
-- Registers, flags and the x87 stack live in `Cpu`. Flags are evaluated lazily from the last flag-setting operation.
+- Registers, flags and the x87 stack live in `Cpu`. Flags are one byte per flag, computed where they are set; parity comes from the saved low result byte.
 - Indirect calls and jumps go through the dispatch table. A target that is not a known function is a `dispatch-miss` fatal, never a guess.
 
 ## Toolchains

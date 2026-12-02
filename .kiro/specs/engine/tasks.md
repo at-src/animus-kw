@@ -48,26 +48,26 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
   - [x] 4.5 `image.json` output and tests
     - _Requirements: 2.4_
 
-- [ ] 5. Translator core
-  - [ ] 5.1 `Cpu` state, memory macros, lazy flags (`runtime/cpu.h`)
+- [x] 5. Translator core
+  - [x] 5.1 `Cpu` state, memory macros, flags (`runtime/cpu.h`)
     - _Requirements: 3.2_
-  - [ ] 5.2 Integer instructions: mov, arithmetic, logic, shifts and rotates, mul/div, lea, movzx/movsx, setcc, cmovcc, bt family
+  - [x] 5.2 Integer instructions: mov, arithmetic, logic, shifts and rotates, mul/div, lea, movzx/movsx, setcc, cmovcc, bt family
     - _Requirements: 3.3_
-  - [ ] 5.3 Stack and control flow: push/pop, call/ret, jmp/jcc, jump tables, indirect calls through dispatch
+  - [x] 5.3 Stack and control flow: push/pop, call/ret, jmp/jcc, jump tables, indirect calls through dispatch
     - _Requirements: 3.1, 3.4, 3.5_
-  - [ ] 5.4 String instructions with rep prefixes
+  - [x] 5.4 String instructions with rep prefixes
     - _Requirements: 3.3_
-  - [ ] 5.5 x87 instructions
+  - [x] 5.5 x87 instructions
     - _Requirements: 3.2, 3.3_
-  - [ ] 5.6 Chunked output and the dispatch table
+  - [x] 5.6 Chunked output and the dispatch table
     - _Requirements: 3.4, 3.7_
-  - [ ] 5.7 Unsupported instructions trap at run time
+  - [x] 5.7 Unsupported instructions trap at run time
     - _Requirements: 3.6_
 
-- [ ] 6. Instruction tests
-  - [ ] 6.1 Test harness: translate a sequence, run it, compare with Unicorn
+- [x] 6. Instruction tests
+  - [x] 6.1 Test harness: translate a sequence, run it, compare with Unicorn
     - _Requirements: 3.8_
-  - [ ] 6.2 Cases for every supported instruction group, including flag edge cases
+  - [x] 6.2 Cases for every supported instruction group, including flag edge cases
     - **Property 1: Translated instructions match x86**
     - **Validates: Requirements 3.2, 3.3, 3.8**
 

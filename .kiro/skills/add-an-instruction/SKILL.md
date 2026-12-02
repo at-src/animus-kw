@@ -29,7 +29,7 @@ Case("bt eax,ecx bit 31", "bt eax, ecx", {"eax": 0x80000000, "ecx": 31}, {}, "cf
 
 - Add the mnemonic to the translator, reusing the existing operand readers and writers so every addressing mode works.
 - Put multi-line arithmetic in an inline helper in `runtime/cpu.h`, next to the similar ones.
-- Set exactly the flags the instruction defines; leave the others untouched.
+- Set exactly the flags the instruction defines; leave the others untouched. Parity goes through `pf_src`.
 - For x87: values are host doubles on `st[]` indexed through `top`; follow the existing load, store and compare helpers, and the control word's rounding mode where the instruction uses it.
 
 ## 4. Test

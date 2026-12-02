@@ -24,16 +24,16 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
   - [x] 2.4 Tests against PE files built for the tests
     - _Requirements: 1.1, 2.1, 4.2_
 
-- [ ] 3. Survey
-  - [ ] 3.1 Architecture, sections and entropy, imports, graphics API detection
+- [x] 3. Survey
+  - [x] 3.1 Architecture, sections and entropy, imports, graphics API detection
     - _Requirements: 1.1, 1.2, 1.3_
-  - [ ] 3.2 Protection and packer signatures
+  - [x] 3.2 Protection and packer signatures
     - _Requirements: 1.4, 11.2_
-  - [ ] 3.3 Host coverage from `win32/imports.json`
+  - [x] 3.3 Host coverage from `win32/imports.json`
     - _Requirements: 1.2_
-  - [ ] 3.4 GO / HARD / STOP verdict, text and JSON output
+  - [x] 3.4 GO / HARD / STOP verdict, text and JSON output
     - _Requirements: 1.5, 1.6_
-  - [ ] 3.5 Tests for each verdict
+  - [x] 3.5 Tests for each verdict
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6_
 
 - [ ] 4. Analyser

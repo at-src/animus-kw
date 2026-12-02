@@ -1,0 +1,9 @@
+{
+  "name": "animus-tools",
+  "private": true,
+  "type": "module",
+  "description": "Node helpers for the animus tools: the headless browser check.",
+  "dependencies": {
+    "playwright-core": "^1.50.0"
+  }
+}

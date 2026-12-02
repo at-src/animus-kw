@@ -77,6 +77,20 @@ async function pickFolder() {
   $("play").disabled = false;
 }
 
+// A same-origin file list (config.files_url): for a copy the player serves to themselves.
+async function loadFromServer() {
+  const list = await (await fetch(config.files_url)).json();
+  const base = new URL(config.files_url, location.href);
+  const files = [];
+  for (const path of list) {
+    const blob = await (await fetch(new URL(path.split("/").map(encodeURIComponent).join("/"), base))).blob();
+    files.push([path, blob]);
+  }
+  await copyInto(files);
+  $("picked").textContent = `${files.length} files`;
+  $("play").disabled = false;
+}
+
 async function forget() {
   const root = await opfsRoot();
   for (const name of ["game", "save"]) {
@@ -188,5 +202,8 @@ $("pick").onclick = () => pickFolder().catch((e) => status(String(e)));
 $("forget").onclick = () => forget().catch((e) => status(String(e)));
 $("play").onclick = () => play().catch((e) => status(String(e)));
 
+const params = new URLSearchParams(location.search);
 if (await hasGame()) { $("play").disabled = false; $("picked").textContent = "Game files already copied."; }
+else if (config.files_url && params.has("autoload")) await loadFromServer().catch((e) => status(String(e)));
 else status(`Choose the folder where ${config.name || "the game"} is installed (it contains ${config.exe}).`);
+if (params.has("autoplay") && !$("play").disabled) play().catch((e) => status(String(e)));

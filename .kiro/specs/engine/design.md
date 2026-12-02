@@ -257,8 +257,8 @@ Builds, the browser page, the repository and the learned-fix log contain no game
 - **Unit tests** (pytest) for the PE reader, survey, analyser and translator, on PE files built for the tests from assembly (`tests/pebuild.py`).
 - **Instruction tests**: small instruction sequences are translated and run, and their registers, flags and memory are compared with reference results from the Unicorn x86 engine (a test-only dependency). They check Property 1.
 - **C tests** for the runtime and Windows layer (`tests/c/win32_tests.c`), calling host functions the way guest code does.
-- **Test programs**: small Win32 programs built for these tests exercise the loader, imports, DirectDraw and Direct3D 8 end to end.
-- **WebAssembly tests**: the same programs run under Node.
+- **Test programs** (`tests/programs.py`): small Win32 programs built for the tests exercise the loader, imports, GDI, DirectDraw and Direct3D 8 end to end through the native build.
+- **WebAssembly tests**: the same programs run under Node, and in headless Chromium for the browser build.
 - **Game runs**: headless runs with scripted input and screenshots, driven by the porting agent.
 
 ## Dependencies
@@ -270,5 +270,5 @@ Builds, the browser page, the repository and the learned-fix log contain no game
 | Capstone | x86 decoding in the analyser | build |
 | ziglang (bundled clang) | native builds | build |
 | Emscripten | C to WebAssembly | build |
-| Node.js | headless host, tests | build/test |
+| Node.js, playwright-core | headless WebAssembly and browser checks | test |
 | pytest, Unicorn, Keystone | tests | test |

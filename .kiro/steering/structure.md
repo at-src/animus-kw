@@ -19,7 +19,9 @@ animus/
 │   ├── agent.py             # `run`, `diagnose`, `check`: the porting loop's commands
 │   ├── scaffold.py          # `scaffold`: a host stub, its registration and a test slot for a missing import
 │   ├── knowledge.py         # `learn`, `lookup`: the learned-fix log and local knowledge sources
-│   └── web.py               # `serve`: stage and serve a browser build
+│   ├── web.py               # `serve`: stage and serve a browser build
+│   ├── browser_check.mjs    # headless Chromium check of a browser build
+│   └── package.json         # Node helper dependencies
 ├── runtime/                 # what translated code runs on
 │   ├── cpu.h, cpu.c         # Cpu state, guest memory access, flag arithmetic, x87 helpers
 │   ├── dispatch.h, dispatch.c # guest address → function, thunks → host functions, fatal reporting

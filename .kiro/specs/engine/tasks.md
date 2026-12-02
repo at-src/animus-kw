@@ -103,7 +103,7 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
   - [x] 9.3 Screenshots of presented frames
     - _Requirements: 10.3_
 
-- [ ] 10. Windows layer
+- [x] 10. Windows layer
   - [x] 10.1 kernel32: files with case-insensitive mapping and save overlay, memory, sync objects, time, environment, modules
     - _Requirements: 5.1, 5.2_
   - [x] 10.2 user32: windows, message queue, input state, timers
@@ -112,7 +112,7 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
     - _Requirements: 5.1_
   - [x] 10.4 advapi32 registry from the profile; winmm; ole32
     - _Requirements: 5.1, 5.3_
-  - [ ] 10.5 Test programs for loader, files, messages and GDI
+  - [x] 10.5 Test programs for loader, files, messages and GDI
     - _Requirements: 5.1, 5.2, 5.3, 5.4_
 
 - [x] 11. DirectDraw

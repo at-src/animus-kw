@@ -92,7 +92,14 @@ typedef struct RBackend {
     void (*clear)(const RTarget *t, int has_rect, int l, int tp, int r, int b, int color, uint32_t argb, int depth, float z,
                   int stencil, uint8_t sval);
     void (*present)(const RTarget *t);
+    /* The guest is about to read the pixels at `addr` (a colour buffer's first byte), or has
+     * written them. A backend that keeps colour buffers elsewhere brings them up to date. */
+    void (*surface_read)(uint32_t addr);
+    void (*surface_written)(uint32_t addr);
 } RBackend;
+
+void r_surface_read(uint32_t addr);
+void r_surface_written(uint32_t addr);
 
 /* Installs a backend; NULL restores the reference rasterizer. */
 void r_set_backend(const RBackend *b);

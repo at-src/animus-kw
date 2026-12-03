@@ -9,6 +9,9 @@
  *   GPU_DRAW     topology first count scissor(x0 y0 x1 y1), GPU_PIPELINE_WORDS pipeline words,
  *                R_MAX_TEX texture ids, GPU_UNIFORM_WORDS uniform words
  *   GPU_PRESENT  color_addr w h format
+ *   GPU_UPLOAD   color_addr w h format, then w*h ARGB words: the guest's pixels for a target
+ *   GPU_READBACK color_addr w h format host_ptr pitch flag_ptr: the executor writes the
+ *                target's pixels to host_ptr in the target's format, then sets *flag_ptr to 1
  * Vertices are GPU_VERTEX_FLOATS floats each, in a separate array (see gpu.c). */
 #ifndef ANIMUS_GPU_H
 #define ANIMUS_GPU_H
@@ -17,7 +20,7 @@
 
 #include "raster.h"
 
-enum { GPU_TARGET = 1, GPU_CLEAR = 2, GPU_TEXTURE = 3, GPU_DRAW = 4, GPU_PRESENT = 5 };
+enum { GPU_TARGET = 1, GPU_CLEAR = 2, GPU_TEXTURE = 3, GPU_DRAW = 4, GPU_PRESENT = 5, GPU_UPLOAD = 6, GPU_READBACK = 7 };
 enum { GPU_TRIANGLES = 0, GPU_LINES = 1, GPU_POINTS = 2 };
 
 #define GPU_VERTEX_FLOATS 32

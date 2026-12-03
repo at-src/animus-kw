@@ -3,7 +3,7 @@
 // copies the back buffer to the GPU canvas. The fragment shader runs the fixed-function
 // texture stages the reference rasterizer (runtime/raster.c) implements.
 
-const CMD = { TARGET: 1, CLEAR: 2, TEXTURE: 3, DRAW: 4, PRESENT: 5 };
+const CMD = { TARGET: 1, CLEAR: 2, TEXTURE: 3, DRAW: 4, PRESENT: 5, UPLOAD: 6, READBACK: 7 };
 const VERTEX_FLOATS = 32;
 const PIPELINE_WORDS = 16;
 const MAX_TEX = 8;
@@ -441,6 +441,8 @@ class Executor {
       if (c === CMD.TARGET) at += 6;
       else if (c === CMD.CLEAR) at += 9;
       else if (c === CMD.PRESENT) at += 5;
+      else if (c === CMD.UPLOAD) at += 5 + words[at + 2] * words[at + 3];
+      else if (c === CMD.READBACK) at += 8;
       else if (c === CMD.DRAW) { draws++; at += DRAW_WORDS; }
       else if (c === CMD.TEXTURE) {
         let p = at + 4;
@@ -465,6 +467,7 @@ class Executor {
     let color = null, depth = null;
     let slot = 0;
     const endPass = () => { if (pass) { pass.end(); pass = null; } };
+    const readbacks = [];
     const beginPass = () => {
       if (pass && passColor === color && passDepth === depth) return;
       endPass();
@@ -511,6 +514,30 @@ class Executor {
         pass.setViewport(0, 0, color.w, color.h, z, z);
         pass.draw(3);
         pass.setViewport(0, 0, color.w, color.h, 0, 1);
+      } else if (c === CMD.UPLOAD) {
+        // The guest's pixels for a target, as ARGB words.
+        const t = this.target(words[at + 1], words[at + 2], words[at + 3], words[at + 4]);
+        const n = t.w * t.h;
+        const rgba = new Uint8Array(n * 4);
+        const src = words.subarray(at + 5, at + 5 + n);
+        for (let i = 0; i < n; i++) {
+          const v = src[i];
+          rgba[4 * i] = (v >>> 16) & 255; rgba[4 * i + 1] = (v >>> 8) & 255; rgba[4 * i + 2] = v & 255;
+          rgba[4 * i + 3] = t.noAlpha ? 255 : v >>> 24;
+        }
+        at += 5 + n;
+        if (pass && passColor === t) endPass();
+        this.queue.writeTexture({ texture: t.tex }, rgba, { bytesPerRow: t.w * 4 }, [t.w, t.h]);
+        t.fresh = false;
+      } else if (c === CMD.READBACK) {
+        const t = this.target(words[at + 1], words[at + 2], words[at + 3], words[at + 4]);
+        const job = { t, format: words[at + 4], dst: words[at + 5], pitch: words[at + 6], flag: words[at + 7] };
+        at += 8;
+        endPass();
+        job.row = Math.ceil(t.w * 4 / 256) * 256;
+        job.buf = device.createBuffer({ size: job.row * t.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        enc.copyTextureToBuffer({ texture: t.tex }, { buffer: job.buf, bytesPerRow: job.row }, [t.w, t.h]);
+        readbacks.push(job);
       } else if (c === CMD.TEXTURE) {
         at = this.upload(words, at);
       } else if (c === CMD.DRAW) {
@@ -556,6 +583,42 @@ class Executor {
     ubuf?.destroy();
     for (const t of this.garbage) t.destroy();
     this.garbage = [];
+    for (const job of readbacks) this.finishReadback(buffer, job);
+  }
+
+  // Writes a target's pixels into guest memory in the target's format, then raises the flag
+  // the program's thread waits on.
+  async finishReadback(buffer, job) {
+    const { t, format, dst, pitch, flag } = job;
+    try {
+      await job.buf.mapAsync(GPUMapMode.READ);
+      const src = new Uint8Array(job.buf.getMappedRange());
+      const out = new Uint8Array(buffer);
+      for (let y = 0; y < t.h; y++) {
+        const s0 = y * job.row, d0 = dst + y * pitch;
+        for (let x = 0; x < t.w; x++) {
+          const r = src[s0 + 4 * x], g = src[s0 + 4 * x + 1], b = src[s0 + 4 * x + 2];
+          const a = t.noAlpha ? 255 : src[s0 + 4 * x + 3];
+          if (format === 22 || format === 21) {
+            const d = d0 + 4 * x;
+            out[d] = b; out[d + 1] = g; out[d + 2] = r; out[d + 3] = a;
+          } else {
+            let v;
+            if (format === 23) v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+            else v = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3) | (format === 25 && a >= 128 ? 0x8000 : 0);
+            const d = d0 + 2 * x;
+            out[d] = v & 255; out[d + 1] = v >> 8;
+          }
+        }
+      }
+      job.buf.unmap();
+    } catch (e) {
+      console.warn(`webgpu: read-back: ${e}`);
+    }
+    job.buf.destroy();
+    const flags = new Int32Array(buffer);
+    Atomics.store(flags, flag >>> 2, 1);
+    Atomics.notify(flags, flag >>> 2);
   }
 
   // The last presented frame as RGBA bytes, read back from the GPU.

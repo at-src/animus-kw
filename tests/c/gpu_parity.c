@@ -225,8 +225,67 @@ static void scene_stencil(uint32_t dev) {
     present(dev);
 }
 
+/* 7: the guest reads and writes the back buffer between draws: a triangle, then the back
+ * buffer is locked and a band of it inverted, then a second triangle over the band. */
+static void scene_lock(uint32_t dev) {
+    reset(dev);
+    TV a[3] = { { 10, 110, .5f, 1, 0xffff8000u }, { 80, 8, .5f, 1, 0xff00ff80u }, { 150, 110, .5f, 1, 0xff8000ffu } };
+    draw_tv(dev, 4, 1, a, 3);
+    uint32_t pback = buf(4), lr = buf(8);
+    check(method(dev, 16, 3, 0, 0, pback), "GetBackBuffer");
+    uint32_t back = R32(pback);
+    check(method(back, 9, 3, lr, 0, 0), "LockRect back buffer");
+    for (int y = 40; y < 70; y++)
+        for (int x = 0; x < W; x++) {
+            uint32_t p = R32(lr + 4) + (uint32_t)(y * (int)R32(lr) + 4 * x);
+            W32(p, ~R32(p) | 0xff000000u);
+        }
+    check(method(back, 10, 0), "UnlockRect back buffer");
+    method(back, 2, 0);                                        /* Release */
+    TV b[3] = { { 60, 20, .4f, 1, 0xffffffffu }, { 100, 20, .4f, 1, 0xffffffffu }, { 80, 100, .4f, 1, 0xff000000u } };
+    draw_tv(dev, 4, 1, b, 3);
+    present(dev);
+}
+
+/* 8: render to texture: a triangle drawn into a render-target texture, which then textures a
+ * full-screen quad on the back buffer. */
+static void scene_rtt(uint32_t dev) {
+    reset(dev);
+    check(method(dev, ENDSCENE, 0), "EndScene");
+    uint32_t ptex = buf(4), psurf = buf(4), pold = buf(4), pz = buf(4);
+    check(method(dev, CREATETEXTURE, 7, 64, 64, 1, 1, 22, 0, ptex), "CreateTexture render target");
+    uint32_t tex = R32(ptex);
+    check(method(tex, 15, 2, 0, psurf), "GetSurfaceLevel");
+    check(method(dev, 32, 1, pold), "GetRenderTarget");
+    check(method(dev, 33, 1, pz), "GetDepthStencilSurface");
+    check(method(dev, 31, 2, R32(psurf), 0), "SetRenderTarget texture");
+    check(method(dev, BEGINSCENE, 0), "BeginScene");
+    rs(dev, 7, 0);
+    check(method(dev, CLEAR, 6, 0, 0, 1, 0xff102080u, f32(1.0f), 0), "Clear texture");
+    TV t[3] = { { 4, 60, .5f, 1, 0xffffff00u }, { 32, 4, .5f, 1, 0xff00ffffu }, { 60, 60, .5f, 1, 0xffff00ffu } };
+    draw_tv(dev, 4, 1, t, 3);
+    check(method(dev, ENDSCENE, 0), "EndScene");
+    check(method(dev, 31, 2, R32(pold), R32(pz)), "SetRenderTarget back buffer");
+    check(method(dev, BEGINSCENE, 0), "BeginScene");
+    method(dev, SETTEXTURE, 2, 0, tex);
+    tss(dev, 0, 1, 2); tss(dev, 0, 2, 2);                      /* SELECTARG1 texture */
+    struct { float x, y, z, rhw; uint32_t c; float u, v; } q[6] = {
+        { 0, 0, .5f, 1, ~0u, 0, 0 }, { W, 0, .5f, 1, ~0u, 1, 0 }, { 0, H, .5f, 1, ~0u, 0, 1 },
+        { W, 0, .5f, 1, ~0u, 1, 0 }, { W, H, .5f, 1, ~0u, 1, 1 }, { 0, H, .5f, 1, ~0u, 0, 1 } };
+    uint32_t p = buf(sizeof q);
+    memcpy(HP(p), q, sizeof q);
+    method(dev, SETVS, 1, 0x4 | 0x40 | 0x100);
+    check(method(dev, DRAWUP, 4, 4, 2, p, 28), "DrawPrimitiveUP");
+    present(dev);
+    method(dev, SETTEXTURE, 2, 0, 0);
+    method(R32(pold), 2, 0);
+    method(R32(pz), 2, 0);
+    method(R32(psurf), 2, 0);
+    method(tex, 2, 0);
+}
+
 static void (*const k_scenes[])(uint32_t) = { scene_triangle, scene_textured, scene_blend, scene_alphatest,
-                                              scene_depth, scene_stencil };
+                                              scene_depth, scene_stencil, scene_lock, scene_rtt };
 #define NSCENES (int)(sizeof k_scenes / sizeof k_scenes[0])
 
 int main(void) {

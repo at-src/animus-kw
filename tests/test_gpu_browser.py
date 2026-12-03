@@ -15,7 +15,7 @@ from animus import web
 from animus.build import ROOT, emcc, engine_sources
 from test_browser import CHECK, pytestmark  # noqa: F401  (same skip: Emscripten and playwright-core)
 
-SCENES = ["triangle", "textured", "blend", "alphatest", "depth", "stencil"]
+SCENES = ["triangle", "textured", "blend", "alphatest", "depth", "stencil", "lock", "rtt"]
 
 # A channel may differ by this much; a scene may have this share of pixels beyond it, at
 # triangle edges and where the depths of two triangles cross.

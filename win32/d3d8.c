@@ -207,6 +207,7 @@ static void decode_texture(Device *d, Res *t) {
     if (!t->dirty && t->decoded.levels && t->palette == d->current_palette) return;
     for (int l = 0; l < t->levels; l++) {
         D3DSurf *s = &t->sub[0][l]->surf;
+        r_surface_read(s->mem);
         size_t n = (size_t)s->w * s->h;
         if (!t->decoded.level[l] || t->decoded.lw[l] != (int)s->w || t->decoded.lh[l] != (int)s->h) {
             free(t->decoded.level[l]);
@@ -357,6 +358,7 @@ static void s_GetDesc(Cpu *c) {
 }
 
 static void lock_surface(D3DSurf *s, uint32_t out, uint32_t rect) {
+    r_surface_read(s->mem);
     uint32_t off = 0;
     if (rect) {
         uint32_t l = R32(rect), t = R32(rect + 4);
@@ -377,6 +379,7 @@ static void s_LockRect(Cpu *c) {
 
 static void s_UnlockRect(Cpu *c) {
     Res *r = res(ARG(0));
+    if (r) r_surface_written(r->surf.mem);
     if (r && r->surf.container) r->surf.container->dirty = 1;
     RET(1, D3D_OK);
 }
@@ -415,7 +418,11 @@ static void t_LockRect(Cpu *c) {
     RET(5, D3D_OK);
 }
 
-static void t_UnlockRect(Cpu *c) { Res *r = res(ARG(0)); if (r) r->dirty = 1; RET(2, D3D_OK); }
+static void t_UnlockRect(Cpu *c) {
+    Res *r = res(ARG(0));
+    if (r) { r->dirty = 1; if (ARG(1) < (uint32_t)r->levels) r_surface_written(r->sub[0][ARG(1)]->surf.mem); }
+    RET(2, D3D_OK);
+}
 static void t_AddDirtyRect(Cpu *c) { Res *r = res(ARG(0)); if (r) r->dirty = 1; RET(2, D3D_OK); }
 
 static void cube_GetLevelDesc(Cpu *c) { t_GetLevelDesc(c); }
@@ -801,6 +808,7 @@ static void triangle(Device *d, const CVertex *v0, const CVertex *v1, const CVer
 static void setup_raster(Device *d) {
     DevState *s = &d->st;
     Res *rt = d->target ? d->target : d->back;
+    if (rt->surf.container) rt->surf.container->dirty = 1;
     g_rtarget.color_addr = rt->surf.mem;
     g_rtarget.w = (int)rt->surf.w;
     g_rtarget.h = (int)rt->surf.h;
@@ -1160,6 +1168,8 @@ static void d_CreateImageSurface(Cpu *c) {
 }
 
 static void copy_rect(D3DSurf *src, uint32_t sl, uint32_t st, uint32_t w, uint32_t h, D3DSurf *dst, uint32_t dx, uint32_t dy) {
+    r_surface_read(src->mem);
+    r_surface_read(dst->mem);
     if (is_dxt(src->format) || src->format != dst->format) {
         if (src->format == dst->format) {   /* DXT: copy whole blocks */
             uint32_t bb = src->format == FMT_DXT1 ? 8 : 16;
@@ -1196,6 +1206,7 @@ static void d_CopyRects(Cpu *c) {
         uint32_t dx = pts ? R32(pts + 8 * i) : l, dy = pts ? R32(pts + 8 * i + 4) : tp;
         copy_rect(&s->surf, l, tp, rr - l, b - tp, &t->surf, dx, dy);
     }
+    r_surface_written(t->surf.mem);
     if (t->surf.container) t->surf.container->dirty = 1;
     RET(6, D3D_OK);
 }
@@ -1207,6 +1218,7 @@ static void d_UpdateTexture(Cpu *c) {
         for (int l = 0; l < s->levels && l < t->levels; l++) {
             D3DSurf *a = &s->sub[f][l]->surf, *b = &t->sub[f][l]->surf;
             copy_rect(a, 0, 0, a->w, a->h, b, 0, 0);
+            r_surface_written(b->mem);
         }
     t->dirty = 1;
     RET(3, D3D_OK);
@@ -1215,7 +1227,7 @@ static void d_UpdateTexture(Cpu *c) {
 static void d_GetFrontBuffer(Cpu *c) {
     DEV;
     Res *dst = res(ARG(1));
-    if (dst) copy_rect(&d->back->surf, 0, 0, d->back->surf.w, d->back->surf.h, &dst->surf, 0, 0);
+    if (dst) { copy_rect(&d->back->surf, 0, 0, d->back->surf.w, d->back->surf.h, &dst->surf, 0, 0); r_surface_written(dst->surf.mem); }
     RET(2, D3D_OK);
 }
 

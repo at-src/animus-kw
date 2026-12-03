@@ -446,7 +446,7 @@ static void ref_clear(const RTarget *t, int has_rect, int l, int tp, int r, int 
 
 /* ------------------------------------------------------------------ backends */
 
-const RBackend r_reference = { ref_triangle, ref_line, ref_point, ref_clear, NULL };
+const RBackend r_reference = { ref_triangle, ref_line, ref_point, ref_clear, NULL, NULL, NULL };
 static const RBackend *g_backend = &r_reference;
 
 void r_set_backend(const RBackend *b) { g_backend = b ? b : &r_reference; }
@@ -462,3 +462,5 @@ void r_clear(const RTarget *t, int has_rect, int l, int tp, int r, int b, int co
     g_backend->clear(t, has_rect, l, tp, r, b, color, argb, depth, z, stencil, sval);
 }
 void r_present(const RTarget *t) { if (g_backend->present) g_backend->present(t); }
+void r_surface_read(uint32_t addr) { if (addr && g_backend->surface_read) g_backend->surface_read(addr); }
+void r_surface_written(uint32_t addr) { if (addr && g_backend->surface_written) g_backend->surface_written(addr); }

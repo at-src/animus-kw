@@ -13,6 +13,9 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include <unistd.h>
+/* The page answers a read-back asynchronously; the program's thread waits a little at a time. */
+static void wait_a_little(void) { usleep(250); }
 #endif
 
 /* Vertex layout, GPU_VERTEX_FLOATS floats: x y z rhw, diffuse rgba, specular rgba,
@@ -32,6 +35,19 @@ static uint32_t g_nvert, g_capvert;
 
 static RTarget g_target;
 static int g_have_target;
+
+/* Colour buffers the GPU draws into. `gpu_newer`: the GPU has pixels guest memory lacks;
+ * `cpu_newer`: guest memory has pixels the GPU lacks (a new target starts so, which brings
+ * whatever the guest put there). */
+#define MAX_TARGETS 64
+static struct { uint32_t addr; int w, h, pitch, format, gpu_newer, cpu_newer; } g_targets[MAX_TARGETS];
+static int g_ntargets;
+
+static int target_find(uint32_t addr) {
+    for (int i = 0; i < g_ntargets; i++)
+        if (g_targets[i].addr == addr) return i;
+    return -1;
+}
 
 /* The open draw: still the last command, so primitives with the same state extend it. */
 static int g_open;
@@ -88,11 +104,43 @@ static void flush_if_large(void) {
     if (g_ncmd > FLUSH_WORDS || g_nvert > FLUSH_VERTS) send();
 }
 
+static void upload_target(int i) {
+    uint32_t n = (uint32_t)g_targets[i].w * (uint32_t)g_targets[i].h;
+    if (!reserve(5 + n)) return;
+    g_open = 0;
+    put(GPU_UPLOAD);
+    put(g_targets[i].addr);
+    put((uint32_t)g_targets[i].w);
+    put((uint32_t)g_targets[i].h);
+    put((uint32_t)g_targets[i].format);
+    int bpp = r_bytes_per_pixel(g_targets[i].format);
+    for (int y = 0; y < g_targets[i].h; y++) {
+        uint32_t row = g_targets[i].addr + (uint32_t)(y * g_targets[i].pitch);
+        for (int x = 0; x < g_targets[i].w; x++) put(r_read_argb(row + (uint32_t)(x * bpp), g_targets[i].format));
+    }
+    g_targets[i].cpu_newer = 0;
+}
+
 static void use_target(const RTarget *t) {
-    if (g_have_target && g_target.color_addr == t->color_addr && g_target.w == t->w && g_target.h == t->h &&
-        g_target.format == t->format && g_target.depth == t->depth)
-        return;
-    if (!reserve(6)) return;
+    int i = target_find(t->color_addr);
+    if (i < 0 || g_targets[i].w != t->w || g_targets[i].h != t->h || g_targets[i].format != t->format) {
+        if (i < 0) {
+            if (g_ntargets == MAX_TARGETS) { memmove(g_targets, g_targets + 1, sizeof g_targets[0] * (MAX_TARGETS - 1)); g_ntargets--; }
+            i = g_ntargets++;
+        }
+        g_targets[i].addr = t->color_addr;
+        g_targets[i].w = t->w;
+        g_targets[i].h = t->h;
+        g_targets[i].format = t->format;
+        g_targets[i].gpu_newer = 0;
+        g_targets[i].cpu_newer = 1;
+        g_have_target = 0;
+    }
+    g_targets[i].pitch = t->pitch;
+    int switched = !(g_have_target && g_target.color_addr == t->color_addr && g_target.w == t->w && g_target.h == t->h &&
+                     g_target.format == t->format && g_target.depth == t->depth);
+    if (switched) {
+        if (!reserve(6)) return;
     g_open = 0;
     put(GPU_TARGET);
     put(t->color_addr);
@@ -102,6 +150,10 @@ static void use_target(const RTarget *t) {
     put((uint32_t)(uintptr_t)t->depth);
     g_target = *t;
     g_have_target = 1;
+    }
+    /* The target's pixels go up after its TARGET command, so the executor has the target. */
+    if (g_targets[i].cpu_newer) upload_target(i);
+    g_targets[i].gpu_newer = 1;
 }
 
 /* ------------------------------------------------------------------ textures */
@@ -308,6 +360,42 @@ static void gpu_clear(const RTarget *t, int has_rect, int l, int tp, int r, int 
     put(sval);
 }
 
+/* The guest reads a colour buffer the GPU drew into: send everything recorded, then wait while
+ * the page copies the target's pixels into guest memory. */
+static void gpu_surface_read(uint32_t addr) {
+    int i = target_find(addr);
+    if (i < 0 || !g_targets[i].gpu_newer) return;
+    if (!reserve(8)) return;
+    static volatile int32_t done;
+    __atomic_store_n(&done, 0, __ATOMIC_RELEASE);
+    g_open = 0;
+    put(GPU_READBACK);
+    put(addr);
+    put((uint32_t)g_targets[i].w);
+    put((uint32_t)g_targets[i].h);
+    put((uint32_t)g_targets[i].format);
+    put((uint32_t)(uintptr_t)HP(addr));
+    put((uint32_t)g_targets[i].pitch);
+    put((uint32_t)(uintptr_t)&done);
+    send();
+    g_targets[i].gpu_newer = 0;
+    if (!g_flush) return;
+    for (int k = 0; k < 20000 && !__atomic_load_n(&done, __ATOMIC_ACQUIRE); k++) {
+#ifdef __EMSCRIPTEN__
+        wait_a_little();
+#endif
+    }
+}
+
+/* The guest wrote a colour buffer: the GPU takes its pixels before it next draws there. */
+static void gpu_surface_written(uint32_t addr) {
+    int i = target_find(addr);
+    if (i < 0) return;
+    g_targets[i].cpu_newer = 1;
+    g_targets[i].gpu_newer = 0;
+    if (g_have_target && g_target.color_addr == addr) g_have_target = 0;
+}
+
 static void gpu_present(const RTarget *t) {
     if (!reserve(5)) return;
     g_open = 0;
@@ -319,7 +407,8 @@ static void gpu_present(const RTarget *t) {
     send();
 }
 
-const RBackend gpu_backend = { gpu_triangle, gpu_line, gpu_point, gpu_clear, gpu_present };
+const RBackend gpu_backend = { gpu_triangle, gpu_line, gpu_point, gpu_clear, gpu_present, gpu_surface_read,
+                                 gpu_surface_written };
 
 void gpu_set_flush(GpuFlush flush) { g_flush = flush; }
 

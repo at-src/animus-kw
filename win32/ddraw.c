@@ -141,8 +141,11 @@ static void write_desc(DDSurface *s, uint32_t d) {
     W32(d + 104, s->caps);
 }
 
+/* An 8-bpp surface with no palette of its own maps its indices through the primary's
+ * current palette, as GDI does for a DC on such a surface. */
 static void sync_palette(DDSurface *s) {
     if (s->palette) memcpy(s->surf.palette, s->palette->entries, sizeof s->surf.palette);
+    else if (s->surf.bpp == 8) memcpy(s->surf.palette, g_screen.palette, sizeof s->surf.palette);
 }
 
 static DDSurface *surface_new(int w, int h, int bpp, uint32_t caps) {

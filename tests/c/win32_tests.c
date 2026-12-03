@@ -296,6 +296,26 @@ static void test_ddraw(void) {
     call("gdi32.dll", "SetTextColor", 2, R32(pdc), 0x0000ff00);   /* nearest palette entry: 9 */
     call("gdi32.dll", "TextOutA", 5, R32(pdc), 10, 10, str("Menu"), 4);
     CHECK(method(back, 26, 1, R32(pdc)) == 0);                    /* ReleaseDC */
+
+    /* Text on an 8-bpp surface with no palette of its own maps through the primary's
+     * palette as it is now, not as it was when the surface was created. */
+    uint32_t blue = buf(4);
+    W32(blue, 0x00ff0000);                                        /* r, g, b, flags: blue */
+    CHECK(method(R32(ppal), 6, 4, 0, 77, 1, blue) == 0);          /* SetEntries index 77 */
+    uint32_t odc = buf(4);
+    CHECK(method(off, 17, 1, odc) == 0);                          /* GetDC */
+    call("gdi32.dll", "SetBkMode", 2, R32(odc), 1);
+    call("gdi32.dll", "SetTextColor", 2, R32(odc), 0x00ff0000);   /* COLORREF blue */
+    call("gdi32.dll", "TextOutA", 5, R32(odc), 0, 0, str("M"), 1);
+    CHECK(method(off, 26, 1, R32(odc)) == 0);
+    W32(ldesc, 108);
+    CHECK(method(off, 25, 4, 0, ldesc, 1, 0) == 0);
+    int found77 = 0;
+    for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++)
+            if (R8(R32(ldesc + 36) + (uint32_t)(y * (int32_t)R32(ldesc + 16) + x)) == 77) found77 = 1;
+    CHECK(found77);
+    method(off, 32, 1, 0);
     W32(ldesc, 108);
     method(back, 25, 4, 0, ldesc, 1, 0);
     int green = 0;

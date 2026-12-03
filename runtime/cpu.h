@@ -306,9 +306,9 @@ static inline void div16(Cpu *c, uint16_t v) {
 }
 
 static inline void idiv16(Cpu *c, uint16_t v) {
-    int32_t n = (int32_t)(((c->edx & 0xffff) << 16) | (c->eax & 0xffff));
+    int64_t n = (int32_t)(((c->edx & 0xffff) << 16) | (c->eax & 0xffff));
     if (v == 0) { cpu_divide_error(c); return; }
-    int32_t q = n / (int16_t)v;
+    int64_t q = n / (int16_t)v;   /* 64-bit, so INT32_MIN / -1 is a quotient out of range, not undefined */
     if (q != (int16_t)q) { cpu_divide_error(c); return; }
     c->eax = (c->eax & 0xffff0000u) | ((uint32_t)q & 0xffff);
     c->edx = (c->edx & 0xffff0000u) | ((uint32_t)(n % (int16_t)v) & 0xffff);

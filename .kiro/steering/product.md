@@ -35,7 +35,7 @@ Animus ships with a porting agent, packaged in `power/`. Given a game folder, th
 ## Principles
 
 - **The engine is general.** Nothing under `runtime/`, `win32/`, `host/` or `tools/` names a specific game. Facts about one game live in its profile, `profiles/<id>/`.
-- **The game files belong to the user.** They are never committed, published or bundled. A browser build reads the game from the player's own copy, chosen in the page.
+- **The game files belong to the user.** They are never committed, published or bundled. A browser build reads the game from the player's own copy, served from their machine by `animus serve`.
 - **Every engine change has a test that runs without a game.**
 - **Documented behaviour first.** Host functions follow documented Windows behaviour. Where a game needs less, the smallest correct behaviour is built and the gap is written down.
 - **Every stop can be diagnosed.** A fatal stop is one JSON event with the reason, the address and the guest registers and stack.

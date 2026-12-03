@@ -69,6 +69,9 @@ def _parse_value(text: str):
     if text in ("true", "false"):
         return text == "true"
     value = text.split("#", 1)[0].strip()
+    if re.fullmatch(r"[+-]?(\d[\d_]*)?\.?\d*([eE][+-]?\d+)?", value) and re.search(r"[.eE]", value) \
+            and not value.lower().startswith(("0x", "-0x", "+0x")):
+        return float(value.replace("_", ""))
     return int(value, 0)
 
 
@@ -100,6 +103,8 @@ def _dump_value(v) -> str:
         return "true" if v else "false"
     if isinstance(v, int):
         return str(v)
+    if isinstance(v, float):
+        return repr(v)
     if isinstance(v, list):
         return "[" + ", ".join(_dump_value(x) for x in v) + "]"
     if "\\" in v and "'" not in v:

@@ -45,8 +45,31 @@ class IsolatedHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def serve_dir(directory: Path, port: int = 8080, host: str = "127.0.0.1"):
-    handler = partial(IsolatedHandler, directory=str(directory))
+class GameFilesHandler(IsolatedHandler):
+    """Also answers /game-files/ from the player's game folder, for a page on this machine only."""
+    game_folder: Path | None = None
+
+    def translate_path(self, path):
+        rel = path.split("?", 1)[0].split("#", 1)[0]
+        if self.game_folder and rel.startswith("/game-files/"):
+            from urllib.parse import unquote
+            target = (self.game_folder / unquote(rel[len("/game-files/"):])).resolve()
+            if target == self.game_folder or self.game_folder in target.parents:
+                return str(target)
+            return str(self.game_folder / ".outside-the-game-folder")   # not a file: 404
+        return super().translate_path(path)
+
+
+def game_file_list(folder: Path) -> list[str]:
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+
+
+def serve_dir(directory: Path, port: int = 8080, host: str = "127.0.0.1", game_folder: Path | None = None):
+    if game_folder is not None:
+        handler_cls = type("BoundGameFilesHandler", (GameFilesHandler,), {"game_folder": game_folder.resolve()})
+        handler = partial(handler_cls, directory=str(directory))
+    else:
+        handler = partial(IsolatedHandler, directory=str(directory))
     socketserver.ThreadingTCPServer.allow_reuse_address = True
     return socketserver.ThreadingTCPServer((host, port), handler)
 
@@ -57,8 +80,15 @@ def serve(pid: str, port: int = 8080) -> int:
     if not (out / "animus.mjs").exists():
         print(f"no browser build yet: run `animus build {pid} --target web`")
         return 1
-    with serve_dir(out, port) as httpd:
-        print(f"http://127.0.0.1:{port}/  (the build contains no game files; the page reads yours)")
+    # The page starts the game straight away from this machine's copy of the game folder.
+    game = prof.game_folder()
+    (out / "game-list.json").write_text(json.dumps(game_file_list(game)))
+    config = json.loads((out / "config.json").read_text())
+    config["files_url"] = "game-list.json"
+    config["files_base"] = "game-files/"
+    (out / "config.json").write_text(json.dumps(config, indent=1))
+    with serve_dir(out, port, game_folder=game) as httpd:
+        print(f"http://127.0.0.1:{port}/  (serves this machine's game folder to this machine only)")
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

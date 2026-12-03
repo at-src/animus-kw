@@ -23,8 +23,14 @@ def test_gdi_window_presents_frames(tmp_path):
     shots = tmp_path / "shots"
     shots.mkdir()
     r = subprocess.run([str(binary), "--game", str(game), "--exe", "gdi.exe", "--save", str(tmp_path / "save"),
-                        "--host", "shots=1", "--host", f"shots_dir={shots}"], capture_output=True, timeout=60)
+                        "--host", "shots=1", "--host", f"shots_dir={shots}", "--host", f"audio={tmp_path / 'sound.wav'}"],
+                       capture_output=True, timeout=60)
     assert r.returncode == 5, r.stderr[-2000:]
+    # The sound file's header gives the size of what was written, however short the run.
+    wav = (tmp_path / "sound.wav").read_bytes()
+    assert wav[:4] == b"RIFF" and wav[8:16] == b"WAVEfmt "
+    assert int.from_bytes(wav[40:44], "little") == len(wav) - 44
+    assert int.from_bytes(wav[4:8], "little") == len(wav) - 8
     w, h, px = read_ppm(next(shots.glob("frame_*.ppm")))
     assert (w, h) == (640, 480)
     # The window's area is blue (COLORREF 0x00c04020 = r 0x20, g 0x40, b 0xc0).

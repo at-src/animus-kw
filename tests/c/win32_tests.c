@@ -2,6 +2,7 @@
  * the guest stack, a return address, then the function at its thunk. Window procedures are
  * host functions registered as thunks, so no guest code is needed. */
 #include <stdio.h>
+#include <setjmp.h>
 #include <string.h>
 #include <time.h>
 
@@ -826,6 +827,25 @@ static void test_inflate_override(void) {
     CHECK(R32(p_out) == 0);
 }
 
+/* 16-bit idiv: a quotient that does not fit is the guest's divide error, including
+ * 0x80000000 / -1, whose quotient does not fit 32 bits either. */
+extern jmp_buf *g_fatal_recovery;
+extern const char *g_fatal_kind;
+static void test_idiv16(void) {
+    C->edx = 0xfffful; C->eax = 0xfff6ul;                 /* DX:AX = -10 */
+    idiv16(C, 3);
+    CHECK((C->eax & 0xffff) == 0xfffd && (C->edx & 0xffff) == 0xffff);   /* -3 remainder -1 */
+    jmp_buf jb;
+    g_fatal_recovery = &jb;
+    g_fatal_kind = NULL;
+    if (!setjmp(jb)) {
+        C->edx = 0x8000; C->eax = 0;                       /* DX:AX = INT32_MIN */
+        idiv16(C, 0xffff);                                 /* / -1 */
+    }
+    g_fatal_recovery = NULL;
+    CHECK(g_fatal_kind && strcmp(g_fatal_kind, "divide-error") == 0);
+}
+
 /* Multimedia timers: a periodic timer keeps firing on one service thread, a one-shot fires
  * once, and a killed timer stops. */
 static volatile int g_tick_periodic, g_tick_once;
@@ -889,6 +909,7 @@ int main(void) {
     test_inflate_override();
     test_stand_ins();
     test_mm_timers();
+    test_idiv16();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

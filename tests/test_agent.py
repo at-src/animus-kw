@@ -155,6 +155,9 @@ def test_toml_round_trip():
                                          "args": [0, 1, 2, 3, 4, 5, 6], "values": [16, 2, 0, -2, -1]}}}
     assert profile.toml_loads(profile.toml_dumps(data)) == data
     assert profile.Profile("x", data).overrides[0x401000]["routine"] == "raw-inflate-step"
+    goal = profile.toml_loads("seconds = 2.5\nframes = 120\nscale = 1e-3\nbase = 0x400000\n")
+    assert goal == {"seconds": 2.5, "frames": 120, "scale": 0.001, "base": 0x400000}
+    assert profile.toml_loads(profile.toml_dumps({"g": {"seconds": 2.5}})) == {"g": {"seconds": 2.5}}
 
 
 def test_stand_ins_follow_the_owner_decision(tmp_path, monkeypatch):

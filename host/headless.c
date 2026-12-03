@@ -22,6 +22,7 @@ static uint64_t g_shots[64];
 static int g_shot_count;
 static char g_shots_dir[512] = ".";
 static FILE *g_wav;
+static void wav_header(void);
 static uint32_t g_wav_frames;
 static double g_audio_start = -1;
 static uint64_t g_audio_written;
@@ -95,7 +96,8 @@ static void *watchdog(void *arg) {
             sample_main_thread();
             log_event("run-end", "{\"reason\":\"seconds\",\"frames\":%llu}",
                       (unsigned long long)display_frame_count());
-            fflush(NULL);
+            if (g_wav) wav_header();   /* the data size as it ends */
+    fflush(NULL);
             _Exit(0);
         }
     }
@@ -155,7 +157,8 @@ void host_show_frame(const uint8_t *rgba, int w, int h, uint64_t frame) {
     if (frame == 1) log_event("first-frame", "{\"size\":[%d,%d]}", w, h);
     if (g_max_frames && frame >= g_max_frames) {
         log_event("run-end", "{\"reason\":\"frames\",\"frames\":%llu}", (unsigned long long)frame);
-        fflush(NULL);
+        if (g_wav) wav_header();   /* the data size as it ends */
+    fflush(NULL);
         _Exit(0);
     }
 }

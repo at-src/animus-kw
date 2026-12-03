@@ -404,11 +404,15 @@ static void gpu_surface_read(uint32_t addr) {
     send();
     g_targets[i].gpu_newer = 0;
     if (!g_flush) return;
-    for (int k = 0; k < 20000 && !__atomic_load_n(&done, __ATOMIC_ACQUIRE); k++) {
+    /* Up to about 30 s: a software adapter on a large target can take seconds. */
+    int k = 0;
+    for (; k < 120000 && !__atomic_load_n(&done, __ATOMIC_ACQUIRE); k++) {
 #ifdef __EMSCRIPTEN__
         wait_a_little();
 #endif
     }
+    if (!__atomic_load_n(&done, __ATOMIC_ACQUIRE))
+        log_event("gpu", "{\"readback_timeout\":%u,\"size\":[%d,%d]}", addr, g_targets[i].w, g_targets[i].h);
 }
 
 /* The guest wrote a colour buffer: the GPU takes its pixels before it next draws there. */

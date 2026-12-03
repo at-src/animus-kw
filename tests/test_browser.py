@@ -52,12 +52,12 @@ def test_gdi_program_draws_in_browser(tmp_path, monkeypatch):
         port = httpd.server_address[1]
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         shot = tmp_path / "shot.png"
-        cmd = ["node", str(CHECK), f"http://127.0.0.1:{port}/index.html?autoload&autoplay", str(shot), "60"]
+        cmd = ["node", str(CHECK), f"http://127.0.0.1:{port}/index.html", str(shot), "60"]
         if os.environ.get("ANIMUS_CHROMIUM"):
             cmd.append(os.environ["ANIMUS_CHROMIUM"])
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=180, cwd=CHECK.parent)
         httpd.shutdown()
     report = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {"raw": r.stderr}
     assert r.returncode == 0, json.dumps(report, indent=1)[-4000:]
-    assert report["size"] == [640, 480] or report["size"][0] > 0
+    assert report["size"] == [640, 480], report["size"]   # the test program's window size
     assert shot.exists() and shot.stat().st_size > 1000

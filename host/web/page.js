@@ -1,5 +1,6 @@
-// The page around the game: copies the player's game folder into the origin's private file
-// system once, starts the engine on a worker, draws frames and forwards input.
+// The page is the game: it fetches the player's game files from `animus serve` into the
+// origin's private file system once, starts the engine on a worker straight away, draws frames
+// and forwards input. Without a server copy, a click on the screen picks the game folder.
 
 import { initGpu } from "./gpu.js";
 
@@ -8,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 const canvas = $("screen");
 const ctx = canvas.getContext("2d");
 const statusEl = $("status");
-document.title = $("title").textContent = config.name || "Animus";
+document.title = config.name || "Animus";
 
 function status(text) { statusEl.textContent = text; }
 
@@ -45,8 +46,6 @@ async function copyInto(files) {
   const game = await root.getDirectoryHandle("game", { create: true });
   const total = files.reduce((n, [, f]) => n + f.size, 0) || 1;
   let done = 0;
-  const bar = $("copy");
-  bar.hidden = false;
   for (const [path, file] of files) {
     const parts = path.split("/");
     let d = game;
@@ -55,10 +54,9 @@ async function copyInto(files) {
     await out.write(file);
     await out.close();
     done += file.size;
-    bar.value = done / total;
     status(`Copying ${path} (${Math.round(100 * done / total)}%)`);
   }
-  bar.hidden = true;
+  status("");
 }
 
 async function pickFolder() {
@@ -72,35 +70,22 @@ async function pickFolder() {
     files = [...input.files].map((f) => [f.webkitRelativePath.split("/").slice(1).join("/"), f]);
   }
   const exe = files.find(([p]) => p.toLowerCase() === config.exe.toLowerCase());
-  if (!exe) { status(`That folder has no ${config.exe}. Choose the folder the game is installed in.`); return; }
+  if (!exe) { status(`That folder has no ${config.exe}. Click to choose the folder the game is installed in.`); return false; }
   await copyInto(files);
-  status("Game files copied.");
-  $("picked").textContent = `${files.length} files`;
-  $("play").disabled = false;
+  return true;
 }
 
 // A same-origin file list (config.files_url): for a copy the player serves to themselves.
 async function loadFromServer() {
   const list = await (await fetch(config.files_url)).json();
-  const base = new URL(config.files_url, location.href);
+  const base = new URL(config.files_base || config.files_url,
+                       location.href);
   const files = [];
   for (const path of list) {
     const blob = await (await fetch(new URL(path.split("/").map(encodeURIComponent).join("/"), base))).blob();
     files.push([path, blob]);
   }
   await copyInto(files);
-  $("picked").textContent = `${files.length} files`;
-  $("play").disabled = false;
-}
-
-async function forget() {
-  const root = await opfsRoot();
-  for (const name of ["game", "save"]) {
-    try { await root.removeEntry(name, { recursive: true }); } catch {}
-  }
-  $("play").disabled = true;
-  $("picked").textContent = "";
-  status("Copied files removed.");
 }
 
 // ---------------------------------------------------------------- frames and input
@@ -181,7 +166,6 @@ async function startAudio(module) {
 
 async function play() {
   if (!crossOriginIsolated) { status("This page must be served with cross-origin isolation (use `animus serve`)."); return; }
-  $("play").disabled = true;
   status("Starting...");
   const args = ["--game", "/opfs/game", "--exe", config.exe, "--save", "/opfs/save",
                 "--guest-root", config.guest_root || "C:\\Game"];
@@ -195,7 +179,7 @@ async function play() {
   const module = await createModule({
     arguments: args,
     print: (t) => console.log(t),
-    printErr: (t) => { console.warn(t); if (t.includes('"fatal"')) { document.body.classList.remove("running"); status(t); } },
+    printErr: (t) => { console.warn(t); if (t.includes('"fatal"')) status(t); },
     preRun: [(m) => {
       if (config.registry) m.FS.writeFile("/registry.txt", config.registry);
       if (config.stand_ins) m.FS.writeFile("/stand_ins.txt", config.stand_ins);
@@ -206,16 +190,27 @@ async function play() {
   hookInput(module);
   startAudio(module);
   canvas.focus();
-  status("Running. Click the picture to give it the keyboard; Alt+Enter for full screen.");
-  document.body.classList.add("running");
+  status("");
 }
 
-$("pick").onclick = () => pickFolder().catch((e) => status(String(e)));
-$("forget").onclick = () => forget().catch((e) => status(String(e)));
-$("play").onclick = () => play().catch((e) => status(String(e)));
+// Start straight away: the copy already in the browser, or the server's copy; otherwise a click
+// on the screen chooses the game folder (the browser needs a click before it opens a folder).
+async function start() {
+  if (!(await hasGame())) {
+    if (config.files_url) await loadFromServer();
+    else {
+      status(`Click to choose the folder where ${config.name || "the game"} is installed (it contains ${config.exe}).`);
+      await new Promise((resolve) => {
+        canvas.addEventListener("click", async function once() {
+          if (await pickFolder().catch((e) => { status(String(e)); return false; })) {
+            canvas.removeEventListener("click", once);
+            resolve();
+          }
+        });
+      });
+    }
+  }
+  await play();
+}
 
-const params = new URLSearchParams(location.search);
-if (await hasGame()) { $("play").disabled = false; $("picked").textContent = "Game files already copied."; }
-else if (config.files_url && params.has("autoload")) await loadFromServer().catch((e) => status(String(e)));
-else status(`Choose the folder where ${config.name || "the game"} is installed (it contains ${config.exe}).`);
-if (params.has("autoplay") && !$("play").disabled) play().catch((e) => status(String(e)));
+start().catch((e) => status(String(e)));

@@ -1,6 +1,11 @@
 # Per-game analysis, translations, builds and runs
 work/
 
+# Game profiles stay on the machine that ports the game; only a public summary
+# (name, version, goals passed) is tracked
+profiles/*/*
+!profiles/*/summary.toml
+
 # Downloaded toolchains
 third_party/*
 !third_party/README.md

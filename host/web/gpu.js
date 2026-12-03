@@ -296,6 +296,7 @@ class Executor {
       if (this.errors.length < 20) this.errors.push(e.error.message);
       console.warn("webgpu: " + e.error.message);
     });
+    device.lost?.then((info) => console.warn(`webgpu: device lost: ${info.message}`));
     const module = device.createShaderModule({ code: STAGES_WGSL });
     const clear = device.createShaderModule({ code: CLEAR_WGSL });
     const blit = device.createShaderModule({ code: BLIT_WGSL });

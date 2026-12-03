@@ -33,10 +33,12 @@ const finish = (line) => { console.log(line); globalThis.parityResult = line; };
 globalThis.parity = {
   reference(scene, data, w, h) { reference[scene] = { w, h, data }; },
   gpu(scene) { frames[scene] = globalThis.animusGpu.snapshot(); },
-  async done(n, failures) {
+  async done(n, failures, heap, flag) {
     const results = [];
     for (let i = 0; i < n; i++) {
-      const r = reference[i], g = await frames[i];
+      let g = null;
+      try { g = await frames[i]; } catch (e) { console.warn(`parity scene ${names[i]}: ${e}`); }
+      const r = reference[i];
       if (!r || !g || r.w !== g.w || r.h !== g.h) { results.push({ name: names[i], ok: false, off: -1, worst: -1 }); continue; }
       let off = 0, worst = 0;
       for (let p = 0; p < r.data.length; p += 4) {
@@ -51,6 +53,7 @@ globalThis.parity = {
     const ok = results.filter((r) => r.ok).length;
     const errors = globalThis.animusGpu ? globalThis.animusGpu.errors.length : 0;
     finish(`parity: ${ok} of ${n} scenes match, ${failures} call failures, ${errors} WebGPU errors`);
+    if (heap) Atomics.store(heap, flag, 1);
   },
 };
 const gpu = await initGpu(document.getElementById("gpu"));

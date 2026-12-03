@@ -6,6 +6,7 @@
 #include <emscripten.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "audio.h"
 #include "com.h"
@@ -24,6 +25,7 @@ enum { W = 160, H = 120 };
 
 static Cpu *C;
 static int g_scene, g_capture, g_failures;
+static int32_t g_compared;   /* set by the page when it has compared every frame */
 
 /* Reference frames go to the page; frames presented while the GPU draws are ignored here. */
 void host_show_frame(const uint8_t *rgba, int w, int h, uint64_t frame) {
@@ -256,6 +258,9 @@ int main(void) {
         }
     }
     r_set_backend(NULL);
-    MAIN_THREAD_EM_ASM({ globalThis.parity.done($0, $1); }, NSCENES, g_failures);
+    /* The page reads the GPU frames back asynchronously; the program stays alive until it has
+     * compared them, since the WebGPU device does not outlive the program's exit. */
+    MAIN_THREAD_EM_ASM({ globalThis.parity.done($0, $1, HEAP32, $2 >>> 2); }, NSCENES, g_failures, &g_compared);
+    for (int i = 0; i < 6000 && !__atomic_load_n(&g_compared, __ATOMIC_ACQUIRE); i++) usleep(10000);
     return 0;
 }

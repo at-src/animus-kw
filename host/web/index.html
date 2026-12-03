@@ -6,41 +6,43 @@
 <title>Animus</title>
 <style>
   :root { color-scheme: dark; }
-  body { margin: 0; background: #0b0d10; color: #d8dde3; font: 15px/1.4 system-ui, sans-serif; }
-  main { max-width: 1100px; margin: 0 auto; padding: 24px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
+  html, body { height: 100%; }
+  body { margin: 0; background: #000; color: #d8dde3; font: 14px/1.4 system-ui, sans-serif;
+         display: flex; flex-direction: column; overflow: hidden; }
+  /* One slim bar for the player's folder; it hides while the game runs. */
+  #bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px;
+         background: #0b0d10; border-bottom: 1px solid #1f262e; }
+  body.running #bar { display: none; }
+  h1 { font-size: 16px; margin: 0 6px 0 0; }
   .muted { color: #8b949e; }
-  #setup { display: grid; gap: 12px; margin: 20px 0; }
   button { background: #2b3440; color: #e6edf3; border: 1px solid #3d4855; border-radius: 6px;
-           padding: 8px 14px; font: inherit; cursor: pointer; }
+           padding: 6px 12px; font: inherit; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
   button.primary { background: #2563eb; border-color: #2563eb; }
-  progress { width: 100%; height: 8px; }
-  #stage { position: relative; margin-top: 12px; }
-  #screen { display: block; width: 100%; max-height: 80vh; object-fit: contain; background: #000;
-            image-rendering: pixelated; outline: none; }
+  progress { width: 160px; height: 8px; }
+  #status { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; }
+  /* The game fills the rest of the window, scaled to fit with its aspect ratio. */
+  #stage { position: relative; flex: 1; min-height: 0; }
+  #screen, #gpu { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+                  image-rendering: pixelated; background: #000; outline: none; }
   /* Direct3D frames drawn with WebGPU, over the 2D canvas; input still goes to #screen */
-  #gpu { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
-         image-rendering: pixelated; pointer-events: none; }
-  #status { font-family: ui-monospace, monospace; font-size: 13px; white-space: pre-wrap; }
+  #gpu { background: transparent; pointer-events: none; }
 </style>
 </head>
 <body>
-<main>
+<div id="bar">
   <h1 id="title">Animus</h1>
-  <div class="muted">Plays your own copy of the game in this tab. Your files stay on this computer.</div>
-  <div id="setup">
-    <div><button id="pick">Choose game folder</button> <span id="picked" class="muted"></span></div>
-    <progress id="copy" max="1" value="0" hidden></progress>
-    <div><button id="play" class="primary" disabled>Play</button>
-         <button id="forget">Forget copied files</button></div>
-  </div>
-  <div id="stage">
-    <canvas id="screen" width="640" height="480" tabindex="0"></canvas>
-    <canvas id="gpu" width="640" height="480" hidden></canvas>
-  </div>
-  <div id="status" class="muted"></div>
-</main>
+  <button id="pick">Choose game folder</button>
+  <span id="picked" class="muted"></span>
+  <progress id="copy" max="1" value="0" hidden></progress>
+  <button id="play" class="primary" disabled>Play</button>
+  <button id="forget">Forget copied files</button>
+  <span id="status" class="muted"></span>
+</div>
+<div id="stage">
+  <canvas id="screen" width="640" height="480" tabindex="0"></canvas>
+  <canvas id="gpu" width="640" height="480" hidden></canvas>
+</div>
 <script type="module" src="page.js"></script>
 </body>
 </html>

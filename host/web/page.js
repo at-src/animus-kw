@@ -195,7 +195,7 @@ async function play() {
   const module = await createModule({
     arguments: args,
     print: (t) => console.log(t),
-    printErr: (t) => { console.warn(t); if (t.includes('"fatal"')) status(t); },
+    printErr: (t) => { console.warn(t); if (t.includes('"fatal"')) { document.body.classList.remove("running"); status(t); } },
     preRun: [(m) => {
       if (config.registry) m.FS.writeFile("/registry.txt", config.registry);
       if (config.stand_ins) m.FS.writeFile("/stand_ins.txt", config.stand_ins);
@@ -207,6 +207,7 @@ async function play() {
   startAudio(module);
   canvas.focus();
   status("Running. Click the picture to give it the keyboard; Alt+Enter for full screen.");
+  document.body.classList.add("running");
 }
 
 $("pick").onclick = () => pickFolder().catch((e) => status(String(e)));

@@ -57,13 +57,18 @@ def emcc() -> list[str]:
     raise RuntimeError("Emscripten not found: run `animus setup` first")
 
 
-def translate_image(pe: PEFile, gen_dir: Path, extra_entries=None) -> dict:
+def translate_image(pe: PEFile, gen_dir: Path, extra_entries=None, overrides=None) -> dict:
     """Analyse and translate one image into gen_dir, skipping work when the inputs are
-    unchanged. Returns the stats, with the function starts under "starts"."""
+    unchanged. `overrides` maps guest addresses to the profile's host-routine records;
+    each address is also an entry. Returns the stats, with the function starts under
+    "starts"."""
+    overrides = {a: o for a, o in (overrides or {}).items() if pe.image_base <= a < pe.image_base + pe.size_of_image}
+    extra_entries = sorted(set(extra_entries or []) | set(overrides))
     gen_dir.mkdir(parents=True, exist_ok=True)
     translator_src = (ROOT / "tools" / "animus" / "x86" / "translate.py").read_bytes() + \
                      (ROOT / "tools" / "animus" / "analyse.py").read_bytes()
-    key = hashlib.sha256(pe.data + translator_src + json.dumps(sorted(extra_entries or [])).encode()).hexdigest()
+    key = hashlib.sha256(pe.data + translator_src + json.dumps([sorted(extra_entries), sorted((hex(a), o) for a, o in overrides.items())],
+                                                                   sort_keys=True).encode()).hexdigest()
     stamp = gen_dir / "stamp.json"
     if stamp.exists():
         saved = json.loads(stamp.read_text())
@@ -73,7 +78,7 @@ def translate_image(pe: PEFile, gen_dir: Path, extra_entries=None) -> dict:
         old.unlink()
     analyser = analyse_pe(pe, extra_entries=extra_entries)
     program, functions = program_from_analysis(pe, analyser)
-    files, stats = translate_program(program, functions)
+    files, stats = translate_program(program, functions, overrides=overrides)
     files.pop("dispatch_table.c", None)   # one table for every image, written by build()
     for name, text in files.items():
         (gen_dir / name).write_text(text, encoding="utf-8", newline="\n")
@@ -240,14 +245,15 @@ def compile_and_link(target: str, gen_dir: Path, out_dir: Path, jobs: int | None
     return exe
 
 
-def build(exe: str, out_dir: str, target: str = "native", extra_entries=None, jobs=None) -> tuple[Path, dict]:
+def build(exe: str, out_dir: str, target: str = "native", extra_entries=None, jobs=None,
+          overrides=None) -> tuple[Path, dict]:
     """Translate the executable and the game's own DLLs next to it, then compile them with
     the engine. Each DLL is translated at the base the runtime will load it at."""
     out = Path(out_dir)
     gen = out / "gen"
     gen.mkdir(parents=True, exist_ok=True)
     main = PEFile(Path(exe).read_bytes(), exe)
-    stats = translate_image(main, gen, extra_entries)
+    stats = translate_image(main, gen, extra_entries, overrides)
     starts = {"": stats["starts"]}
     dll_paths = guest_dlls(exe)
     dll_pes = [PEFile(p.read_bytes(), str(p)) for p in dll_paths]
@@ -257,7 +263,7 @@ def build(exe: str, out_dir: str, target: str = "native", extra_entries=None, jo
     for path, pe, base in zip(dll_paths, dll_pes, bases):
         sub = "dll_" + re.sub(r"[^a-z0-9]", "_", path.name.lower())
         keep.add(sub)
-        dstats = translate_image(pe.rebased(base), gen / sub)
+        dstats = translate_image(pe.rebased(base), gen / sub, overrides=overrides)
         starts[sub] = dstats["starts"]
         images.append((path.name.lower(), base))
         stats["functions"] += dstats["functions"]

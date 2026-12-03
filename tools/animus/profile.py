@@ -4,6 +4,8 @@ profiles/<id>/profile.toml
     [game]      id, name, exe, sha256
     [guest]     root (where the game thinks it is installed), cd_label
     [analysis]  extra_entries (guest addresses)
+    [overrides."0x<address>"]  a guest function handed to a host routine: routine, convention
+                (cdecl | stdcall), args (the stack slot of each routine argument), values
     [registry]  "HKLM\\Software\\...\\Value" = "sz:..." or "dword:..."
 profiles/<id>/goals/<goal>.toml
     frames, seconds, input (file in the goal folder), shots ([frames]), expect ([log events])
@@ -100,16 +102,25 @@ def _dump_value(v) -> str:
     return json.dumps(v)
 
 
+def _dump_key(k: str) -> str:
+    return k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else json.dumps(k)
+
+
 def toml_dumps(data: dict) -> str:
     lines = []
     for section, values in data.items():
         if not isinstance(values, dict):
             continue
-        lines.append(f"[{section}]")
-        for k, v in values.items():
-            key = k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else json.dumps(k)
-            lines.append(f"{key} = {_dump_value(v)}")
-        lines.append("")
+        plain = {k: v for k, v in values.items() if not isinstance(v, dict)}
+        nested = {k: v for k, v in values.items() if isinstance(v, dict)}
+        if plain or not nested:
+            lines.append(f"[{section}]")
+            lines += [f"{_dump_key(k)} = {_dump_value(v)}" for k, v in plain.items()]
+            lines.append("")
+        for name, sub in nested.items():
+            lines.append(f"[{section}.{json.dumps(name)}]")
+            lines += [f"{_dump_key(k)} = {_dump_value(v)}" for k, v in sub.items()]
+            lines.append("")
     return "\n".join(lines)
 
 
@@ -157,6 +168,11 @@ class Profile:
     @property
     def extra_entries(self) -> list[int]:
         return list(self.data.get("analysis", {}).get("extra_entries", []))
+
+    @property
+    def overrides(self) -> dict[int, dict]:
+        """Guest address -> host-routine record, from [overrides."0x..."] tables."""
+        return {int(k, 0): dict(v) for k, v in self.data.get("overrides", {}).items()}
 
     @property
     def registry(self) -> dict:

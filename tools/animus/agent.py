@@ -42,7 +42,8 @@ def build_profile(prof: Profile, target: str = "native") -> Path:
     exe = game / prof.exe
     if prof.sha256 and sha256_file(exe) != prof.sha256:
         raise RuntimeError(f"{exe} does not match the profile's SHA-256")
-    binary, _stats = build(str(exe), str(prof.work / "build"), target, prof.extra_entries)
+    binary, _stats = build(str(exe), str(prof.work / "build"), target, prof.extra_entries,
+                         overrides=prof.overrides)
     if target == "web":
         from .web import stage
 

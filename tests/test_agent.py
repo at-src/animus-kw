@@ -150,8 +150,34 @@ def test_compare():
 def test_toml_round_trip():
     data = {"game": {"id": "x", "name": "X Game", "exe": "x.exe", "sha256": "ab"},
             "guest": {"root": "C:\\Game", "cd_label": ""}, "analysis": {"extra_entries": [4198400]},
-            "registry": {"HKLM\\Software\\X\\Path": "sz:C:\\Game"}}
+            "registry": {"HKLM\\Software\\X\\Path": "sz:C:\\Game"},
+            "overrides": {"0x00401000": {"routine": "raw-inflate-step", "convention": "cdecl",
+                                         "args": [0, 1, 2, 3, 4, 5, 6], "values": [16, 2, 0, -2, -1]}}}
     assert profile.toml_loads(profile.toml_dumps(data)) == data
+    assert profile.Profile("x", data).overrides[0x401000]["routine"] == "raw-inflate-step"
+
+
+def test_override_replaces_the_translated_body():
+    # A profile override: the function calls its host routine instead of a translated body,
+    # and keeps its dispatch entry.
+    from animus.analyse import analyse_pe
+    from animus.pe import PEFile
+    from animus.x86.translate import program_from_analysis, translate_program
+    from pebuild import PEBuilder
+    b = PEBuilder()
+    text = b.add_code("call helper\nret\nhelper:\nmov eax, 5\nret")
+    b.set_entry(text)
+    pe = PEFile(b.build())
+    program, functions = program_from_analysis(pe, analyse_pe(pe))
+    helper = max(functions)
+    ov = {"routine": "raw-inflate-step", "convention": "stdcall", "args": [1, 0], "values": [16, 2]}
+    files, stats = translate_program(program, functions, overrides={helper: ov})
+    name = f"g_{helper:08x}"
+    assert stats["overrides"] == 1
+    assert f"void {name}(Cpu *c) {{ override_call(c, &ov_0); }}" in files["overrides.c"]
+    assert '"raw-inflate-step", 2, {1, 0}, {16, 2}' in files["overrides.c"]
+    assert not any(f"void {name}(Cpu *c) {{" in t for n, t in files.items() if n.startswith("chunk_"))
+    assert f"0x{helper:08x}u, {name}" in files["dispatch_table.c"]
 
 
 def test_host_crash_is_diagnosed(tmp_path):

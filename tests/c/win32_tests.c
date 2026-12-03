@@ -371,6 +371,7 @@ static void test_ddraw(void) {
             if (R8(R32(ldesc + 36) + (uint32_t)(y * (int32_t)R32(ldesc + 16) + x)) == 77) found77 = 1;
     CHECK(found77);
     method(off, 32, 1, 0);
+    CHECK(method(off, 15, 1, buf(4)) == 0x88760230u);             /* GetClipper: DDERR_NOCLIPPERATTACHED */
     W32(ldesc, 108);
     method(back, 25, 4, 0, ldesc, 1, 0);
     int green = 0;
@@ -567,6 +568,19 @@ static void test_paths(void) {
     CHECK(strcmp(host, "saveroot/x/y.txt") == 0);
     path_map("D:\\..\\..\\etc\\passwd", host, sizeof host, 0);
     CHECK(strcmp(host, "gameroot/etc/passwd") == 0);
+    /* A relative path follows the current directory; the executable can sit in a subfolder. */
+    snprintf(g_current_dir, sizeof g_current_dir, "C:\\Game\\bin");
+    path_map("data\\a.txt", host, sizeof host, 0);
+    CHECK(strcmp(host, "gameroot/bin/data/a.txt") == 0);
+    g_current_dir[0] = 0;
+    path_map("data\\a.txt", host, sizeof host, 0);
+    CHECK(strcmp(host, "gameroot/data/a.txt") == 0);
+    char saved_exe[260];
+    snprintf(saved_exe, sizeof saved_exe, "%s", g_exe_guest_path);
+    snprintf(g_exe_guest_path, sizeof g_exe_guest_path, "C:\\Game\\bin\\game.exe");
+    uint32_t mod = buf(260);
+    CHECK(call("kernel32.dll", "GetModuleFileNameA", 3, 0, mod, 260) > 0 && strcmp(GSTR(mod), "C:\\Game\\bin\\game.exe") == 0);
+    snprintf(g_exe_guest_path, sizeof g_exe_guest_path, "%s", saved_exe);
     snprintf(g_game_root, sizeof g_game_root, "%s", game);
     snprintf(g_save_root, sizeof g_save_root, "%s", save);
 }

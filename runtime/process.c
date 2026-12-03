@@ -19,6 +19,8 @@ int g_log_imports;
 char g_game_root[1024] = ".";
 char g_save_root[1024] = "save";
 char g_guest_root[260] = "C:\\Game";
+char g_exe_guest_path[260];   /* the executable's guest path, e.g. C:\Game\bin\game.exe */
+char g_current_dir[260];      /* the guest's current directory; empty means g_guest_root */
 
 static uint32_t g_next_thread_id = 0x100;
 static uint32_t g_stack_top = GUEST_STACKS_HI;
@@ -203,6 +205,12 @@ static int find_ci(const char *dir, const char *name, char *out, size_t n) {
  * drive letter and leading separators, and uses '/' as the separator. */
 static void guest_relative(const char *guest, char *rel, size_t n) {
     size_t rootlen = strlen(g_guest_root);
+    char full[1024];
+    if (guest[0] && guest[1] != ':' && guest[0] != '\\' && guest[0] != '/') {
+        /* A relative path is relative to the current directory. */
+        snprintf(full, sizeof full, "%s\\%s", g_current_dir[0] ? g_current_dir : g_guest_root, guest);
+        guest = full;
+    }
     const char *p = guest;
     if (rootlen && strncasecmp_portable(p, g_guest_root, rootlen) == 0) p += rootlen;
     else if (isalpha((unsigned char)p[0]) && p[1] == ':') p += 2;

@@ -18,6 +18,7 @@
 #define DDERR_NOCLIPLIST 0x887600cdu
 #define DDERR_NOCOLORKEY 0x887600d7u
 #define DDERR_NOPALETTEATTACHED 0x887601b8u
+#define DDERR_NOCLIPPERATTACHED 0x88760230u
 #define DDERR_WASSTILLDRAWING 0x8876021cu
 #define DDENUMRET_OK 1u
 
@@ -650,7 +651,7 @@ static void s_GetCaps(Cpu *c) {
 
 static void s_GetClipper(Cpu *c) {
     DDSurface *s = surf(ARG(0));
-    if (!s || !s->clipper_obj) RET(2, DDERR_NOCLIPLIST);
+    if (!s || !s->clipper_obj) RET(2, DDERR_NOCLIPPERATTACHED);
     W32(ARG(1), s->clipper_obj);
     RET(2, DD_OK);
 }

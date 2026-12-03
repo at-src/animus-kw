@@ -50,7 +50,9 @@ int main(int argc, char **argv) {
     }
     if (!exe) return usage();
     if (cd_folder && cd_folder[0]) snprintf(g_cd_root, sizeof g_cd_root, "%s/%s", g_game_root, cd_folder);
-    snprintf(g_command_line, sizeof g_command_line, "\"%s\\%s\"", g_guest_root, exe);
+    snprintf(g_exe_guest_path, sizeof g_exe_guest_path, "%s\\%s", g_guest_root, exe);
+    for (char *p = g_exe_guest_path; *p; p++) if (*p == '/') *p = '\\';
+    snprintf(g_command_line, sizeof g_command_line, "\"%s\"", g_exe_guest_path);
     for (; i < argc; i++) {
         size_t n = strlen(g_command_line);
         snprintf(g_command_line + n, sizeof g_command_line - n, " %s", argv[i]);

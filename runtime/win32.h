@@ -131,6 +131,8 @@ int handle_close(uint32_t h);
 
 extern char g_game_root[1024];    /* host folder with the game's files */
 extern char g_save_root[1024];    /* host folder for files the game writes */
+extern char g_exe_guest_path[260];/* the executable's guest path; set at start */
+extern char g_current_dir[260];   /* the guest's current directory; empty means g_guest_root */
 extern char g_guest_root[260];    /* where the game thinks it is installed, e.g. C:\Game */
 
 /* Maps a guest Windows path to a host path. Writes go under g_save_root; reads look there

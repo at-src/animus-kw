@@ -408,6 +408,7 @@ static void module_path(uint32_t h, char *path, size_t n) {
     const char *sys = host_dll_name(h);
     if (sys) { snprintf(path, n, "C:\\Windows\\System32\\%s", sys); return; }
     const LoadedImage *img = h ? image_by_base(h) : NULL;
+    if (g_exe_guest_path[0] && (!h || (img && img == image_main()))) { snprintf(path, n, "%s", g_exe_guest_path); return; }
     if (!img) img = image_main();
     snprintf(path, n, "%s\\%s", g_guest_root, img ? img->name : "game.exe");
 }
@@ -1422,8 +1423,6 @@ WINAPI_FN(FindClose) {
     if (w) { free(w->obj); handle_close(ARG(0)); }
     RET(1, 1);
 }
-
-static char g_current_dir[260];
 
 WINAPI_FN(GetCurrentDirectoryA) {
     if (!g_current_dir[0]) snprintf(g_current_dir, sizeof g_current_dir, "%s", g_guest_root);

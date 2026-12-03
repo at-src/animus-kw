@@ -56,7 +56,9 @@ globalThis.parity = {
     if (heap) Atomics.store(heap, flag, 1);
   },
 };
-const gpu = await initGpu(document.getElementById("gpu"));
+// The comparison reads the offscreen render targets; a headless software adapter cannot always
+// present a WebGPU canvas, so none is attached here.
+const gpu = await initGpu(null);
 if (!gpu) finish("parity: no WebGPU adapter");
 else {
   const { default: createModule } = await import("./parity.mjs");
@@ -70,20 +72,22 @@ DRIVER = """
 import { chromium } from "playwright-core";
 const [url, executablePath] = [process.env.PARITY_URL, process.env.ANIMUS_CHROMIUM];
 const browser = await chromium.launch({ executablePath: executablePath || undefined,
-  args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan"] });
+  args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=swiftshader"] });
 const page = await browser.newPage();
 const logs = [];
 page.on("console", (m) => logs.push(`${m.type()}: ${m.text()}`));
 page.on("pageerror", (e) => logs.push(`pageerror: ${e.message}`));
+let crashed = false;
+page.on("crash", () => { crashed = true; logs.push("page crashed"); });
 await page.goto(url);
 let result = null;
 const deadline = Date.now() + 150000;
-while (!result && Date.now() < deadline) {
-  result = await page.evaluate(() => globalThis.parityResult || null);
-  if (!result) await page.waitForTimeout(500);
+while (!result && !crashed && Date.now() < deadline) {
+  result = await page.evaluate(() => globalThis.parityResult || null).catch(() => null);
+  if (!result && !crashed) await page.waitForTimeout(500).catch(() => {});
 }
 console.log(JSON.stringify({ result, logs: logs.slice(-60) }));
-await browser.close();
+await browser.close().catch(() => {});
 """
 
 

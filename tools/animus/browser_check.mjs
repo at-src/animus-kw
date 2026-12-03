@@ -7,7 +7,9 @@ import { chromium } from "playwright-core";
 const [url, shot, seconds = "20", executablePath] = process.argv.slice(2);
 const browser = await chromium.launch({
   executablePath: executablePath || undefined,
-  args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--autoplay-policy=no-user-gesture-required"],
+  // A WebGPU canvas presents in headless Chromium only with ANGLE on SwiftShader.
+  args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=swiftshader",
+         "--autoplay-policy=no-user-gesture-required"],
 });
 const page = await browser.newPage();
 const logs = [];

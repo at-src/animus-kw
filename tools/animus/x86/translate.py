@@ -599,9 +599,10 @@ class FunctionTranslator:
             return f"ST(c, {self.st_index(ins, o[0])}) = ST(c, 0);" + tail
         if m in ("fist", "fistp", "fisttp"):
             a = self.address(ins, o[0])
-            conv = "(int64_t)ST(c, 0)" if m == "fisttp" else "fpu_round(c, ST(c, 0))"
-            w = {2: f"W16({a}, (uint16_t)(int16_t){conv});", 4: f"W32({a}, (uint32_t)(int32_t){conv});",
-                 8: f"W64({a}, (uint64_t){conv});"}[o[0].size]
+            size = o[0].size
+            conv = f"fpu_store_int(c, ST(c, 0), {size * 8}, {1 if m == 'fisttp' else 0})"
+            w = {2: f"W16({a}, (uint16_t){conv});", 4: f"W32({a}, (uint32_t){conv});",
+                 8: f"W64({a}, {conv});"}[size]
             return w + ("" if m == "fist" else " (void)fpop(c);")
         if m == "fxch":
             i = self.st_index(ins, o[-1]) if o else 1

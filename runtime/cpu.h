@@ -357,6 +357,7 @@ static inline void fcomi_set(Cpu *c, double a, double b) {
 }
 
 int64_t fpu_round(const Cpu *c, double v);   /* rounds by the control word's RC bits */
+uint64_t fpu_store_int(const Cpu *c, double v, int bits, int truncate);   /* fist/fisttp, indefinite when out of range */
 
 /* ------------------------------------------------------------------ runtime entry points */
 

@@ -174,6 +174,25 @@ def x87_cases():
                   data=bytes.fromhex("00001041")))
     c.append(Case("fld tword", "fld xword ptr [esi]\nfstp qword ptr [esi+16]", {}, {}, "",
                   data=bytes.fromhex("0000000000000080ff3f")))   # 1.0 as 80-bit
+    # fsincos leaves cos in st(0) and sin in st(1).
+    c.append(Case("fsincos", "fld dword ptr [esi]\nfsincos\nfstp dword ptr [esi+4]\nfstp dword ptr [esi+8]",
+                  {}, {}, "", data=bytes.fromhex("0000003f")))   # 0.5
+    # fprem keeps the dividend's sign (truncating); fprem1 is the IEEE remainder (round to nearest).
+    for op in ("fprem", "fprem1"):
+        c.append(Case(op, f"fld dword ptr [esi+4]\nfld dword ptr [esi]\n{op}\nfstp dword ptr [esi+8]\nfstp st(0)",
+                      {}, {}, "", data=bytes.fromhex("0000e040") + bytes.fromhex("00000040")))   # 7 rem 2
+    # Division by zero gives infinity; an out-of-range fistp stores the integer indefinite value.
+    c.append(Case("fdiv by zero", "fld1\nfldz\nfdivp st(1), st(0)\nfstp dword ptr [esi]", {}, {}, ""))
+    c.append(Case("fistp out of range", "fld dword ptr [esi]\nfistp dword ptr [esi+4]", {}, {}, "",
+                  data=bytes.fromhex("0000804f")))   # 4294967296.0
+    # fnstsw reports the stack top in bits 11-13; the CRT's argument classification reads it with
+    # sar on a byte.
+    c.append(Case("fnstsw top", "fld1\nfld1\nfnstsw ax\nand eax, 0x3800\nfstp st(0)\nfstp st(0)", {}, {}, ""))
+    c.append(Case("fxam class", "fld dword ptr [esi]\nfxam\nfnstsw ax\nmov ch, ah\nshl ch, 1\nsar ch, 1\nrol ch, 1\n"
+                  "fstp st(0)", {}, {}, "", data=bytes.fromhex("000080bf")))   # -1.0
+    # _ftol's truncation fix-up reads the carry of an add.
+    c.append(Case("add carry into sbb", "mov ecx, 0x80000001\nadd ecx, 0x7fffffff\nmov eax, 5\nsbb eax, 0",
+                  {}, {}, "cf"))
     return c
 
 

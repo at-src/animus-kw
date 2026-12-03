@@ -64,6 +64,25 @@ int64_t fpu_round(const Cpu *c, double v) {
     }
 }
 
+/* fist/fistp/fisttp: the value rounded (or truncated) to a `bits`-bit integer. NaN, an
+ * infinity or a result that does not fit stores the integer indefinite value, the most
+ * negative number of that size, as the x87 does with the invalid-operation exception masked. */
+uint64_t fpu_store_int(const Cpu *c, double v, int bits, int truncate) {
+    double r = truncate ? trunc(v) : (double)0;
+    if (!truncate) {
+        switch ((c->fpu_cw >> 10) & 3) {
+        case 0: r = nearbyint(v); break;
+        case 1: r = floor(v); break;
+        case 2: r = ceil(v); break;
+        default: r = trunc(v); break;
+        }
+    }
+    double lim = ldexp(1.0, bits - 1);
+    uint64_t indefinite = (uint64_t)1 << (bits - 1);
+    if (isnan(r) || r >= lim || r < -lim) return indefinite;
+    return (uint64_t)(int64_t)r;
+}
+
 /* A Pentium-class CPU with x87, TSC and CMOV; no MMX or SSE, so code takes plain paths. */
 void cpu_cpuid(Cpu *c) {
     switch (c->eax) {

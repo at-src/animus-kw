@@ -958,7 +958,7 @@ static uint32_t open_file(Cpu *c, const char *guest, uint32_t access, uint32_t d
     const char *mode = "rb";
     char wpath[1024];
     if (write) {
-        path_map(guest, wpath, sizeof wpath, 1);
+        if (!path_map(guest, wpath, sizeof wpath, 1)) { set_error(19); return INVALID_HANDLE; }   /* ERROR_WRITE_PROTECT */
         if (found && strcmp(wpath, host) != 0 && disposition != CREATE_ALWAYS && disposition != CREATE_NEW &&
             disposition != TRUNCATE_EXISTING) {
             /* Copy on write: bring the game's file into the save folder first. */
@@ -1461,8 +1461,11 @@ WINAPI_FN(GetSystemDirectoryA) {
     RET(2, (uint32_t)strlen(w));
 }
 
+/* The temporary folder exists, as on Windows: it is made in the save folder on first use. */
 WINAPI_FN(GetTempPathA) {
     const char *w = "C:\\Temp\\";
+    char host[1024];
+    path_map("C:\\Temp\\~", host, sizeof host, 1);   /* makes the folders above the name */
     if (ARG(0) <= strlen(w)) RET(2, (uint32_t)strlen(w) + 1);
     strcpy((char *)HP(ARG(1)), w);
     RET(2, (uint32_t)strlen(w));

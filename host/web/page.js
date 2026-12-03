@@ -184,6 +184,7 @@ async function play() {
   const args = ["--game", "/opfs/game", "--exe", config.exe, "--save", "/opfs/save",
                 "--guest-root", config.guest_root || "C:\\Game"];
   if (config.cd_label) args.push("--cd-label", config.cd_label);
+  if (config.cd_folder) args.push("--cd-folder", config.cd_folder);
   if (config.registry) args.push("--host", "registry=/registry.txt");
   const { default: createModule } = await import("./animus.mjs");
   const module = await createModule({

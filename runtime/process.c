@@ -260,9 +260,22 @@ static void make_parents(const char *path) {
         }
 }
 
+/* The disc drive: a host folder that guest paths on g_cd_drive read from. Empty when the
+ * game has no disc; the drive is then mapped like any other. */
+char g_cd_root[1024];
+extern char g_cd_drive;
+
 int path_map(const char *guest, char *host, size_t n, int for_write) {
     char rel[1024];
     guest_relative(guest, rel, sizeof rel);
+    if (g_cd_root[0] && toupper((unsigned char)guest[0]) == toupper((unsigned char)g_cd_drive) && guest[1] == ':') {
+        if (for_write) {                              /* a disc is read-only: no host path */
+            if (n) host[0] = 0;
+            return 0;
+        }
+        resolve_under(g_cd_root, rel, host, n);
+        return exists(host);
+    }
     char saved[1024];
     resolve_under(g_save_root, rel, saved, sizeof saved);
     if (for_write) {

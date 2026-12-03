@@ -516,6 +516,50 @@ static void test_paths(void) {
     snprintf(g_save_root, sizeof g_save_root, "%s", save);
 }
 
+extern char g_cd_label[64];
+extern char g_cd_root[1024];
+
+#ifdef _WIN32
+#include <direct.h>
+static void make_dir(const char *p) { _mkdir(p); }
+#else
+#include <sys/stat.h>
+static void make_dir(const char *p) { mkdir(p, 0777); }
+#endif
+
+/* The disc drive reads from its own folder, is a CD-ROM with the profile's label, and is
+ * read-only. */
+static void test_cd_drive(void) {
+    make_dir("disc");
+    make_dir("disc/Data");
+    FILE *f = fopen("disc/Data/intro.txt", "wb");
+    fwrite("on the disc", 1, 11, f);
+    fclose(f);
+    snprintf(g_cd_label, sizeof g_cd_label, "TESTDISC");
+    snprintf(g_cd_root, sizeof g_cd_root, "disc");
+    CHECK(call("kernel32.dll", "GetDriveTypeA", 1, str("D:\\")) == 5);
+    uint32_t label = buf(64);
+    CHECK(call("kernel32.dll", "GetVolumeInformationA", 8, str("D:\\"), label, 64, 0, 0, 0, 0, 0) == 1);
+    CHECK(strcmp(GSTR(label), "TESTDISC") == 0);
+    uint32_t h = call("kernel32.dll", "CreateFileA", 7, str("d:\\DATA\\INTRO.TXT"), 0x80000000u, 1, 0, 3, 0x80, 0);
+    CHECK(h != 0xffffffffu);
+    uint32_t data = buf(16), got = buf(4);
+    CHECK(call("kernel32.dll", "ReadFile", 5, h, data, 16, got, 0) == 1 && R32(got) == 11);
+    CHECK(memcmp(HP(data), "on the disc", 11) == 0);
+    call("kernel32.dll", "CloseHandle", 1, h);
+    CHECK(call("kernel32.dll", "CreateFileA", 7, str("D:\\new.txt"), 0x40000000u, 0, 0, 2, 0x80, 0) == 0xffffffffu);
+    g_cd_root[0] = 0;
+    g_cd_label[0] = 0;
+
+    /* The temporary folder exists, and a temporary file made in it can be opened. */
+    uint32_t tmp = buf(260), tname = buf(260);
+    CHECK(call("kernel32.dll", "GetTempPathA", 2, 260, tmp) > 0);
+    uint32_t attr = call("kernel32.dll", "GetFileAttributesA", 1, tmp);
+    CHECK(attr != 0xffffffffu && (attr & 0x10));
+    CHECK(call("kernel32.dll", "GetTempFileNameA", 4, tmp, str("anm"), 0, tname) != 0);
+    CHECK(call("kernel32.dll", "CreateFileA", 7, tname, 0x80000000u, 1, 0, 3, 0x80, 0) != 0xffffffffu);
+}
+
 /* A view stays readable after the guest closes the file handle the mapping was made from. */
 static void test_mapping(void) {
     FILE *f = fopen("map.bin", "wb");
@@ -687,6 +731,7 @@ int main(void) {
     test_dinput();
     test_d3d8();
     test_paths();
+    test_cd_drive();
     test_mapping();
     test_legacy();
     test_versions();

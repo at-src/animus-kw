@@ -2,7 +2,8 @@
 
 profiles/<id>/profile.toml
     [game]      id, name, exe, sha256
-    [guest]     root (where the game thinks it is installed), cd_label
+    [guest]     root (where the game thinks it is installed), cd_label, cd_folder (the folder
+                in the game folder that the disc drive reads from)
     [analysis]  extra_entries (guest addresses)
     [overrides."0x<address>"]  a guest function handed to a host routine: routine, convention
                 (cdecl | stdcall), args (the stack slot of each routine argument), values
@@ -164,6 +165,10 @@ class Profile:
     @property
     def cd_label(self) -> str:
         return self.data.get("guest", {}).get("cd_label", "")
+
+    @property
+    def cd_folder(self) -> str:
+        return self.data.get("guest", {}).get("cd_folder", "")
 
     @property
     def extra_entries(self) -> list[int]:

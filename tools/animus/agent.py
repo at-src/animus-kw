@@ -69,6 +69,8 @@ def run_goal(pid: str, goal_name: str, target: str = "native", rebuild: bool = T
             "--guest-root", prof.guest_root, "--log", str(log)]
     if prof.cd_label:
         args += ["--cd-label", prof.cd_label]
+    if prof.cd_folder:
+        args += ["--cd-folder", prof.cd_folder]
     hosts = [f"seconds={goal.seconds}", f"shots_dir={run_dir}"]
     if goal.frames:
         hosts.append(f"frames={goal.frames}")

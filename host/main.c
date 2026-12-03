@@ -1,7 +1,9 @@
 /* Process start shared by the headless and browser hosts.
  *
  *   animus-run --game <folder> --exe <name> [--save <folder>] [--guest-root C:\Game]
- *              [--log <file>] [--cd-label LABEL] [-- <guest command line>]
+ *              [--log <file>] [--cd-label LABEL] [--cd-folder <folder>] [-- <guest command line>]
+ *
+ * --cd-folder names the folder, inside the game folder, that the disc drive reads from.
  *
  * Loads the executable from the game folder, binds its imports, sets up the main thread and
  * runs the entry point until the guest exits.
@@ -15,6 +17,7 @@ extern jmp_buf *g_fatal_recovery;
 extern const char *g_fatal_kind;
 extern char g_command_line[1024];
 extern char g_cd_label[64];
+extern char g_cd_root[1024];
 
 void register_all_imports(void);
 Cpu *g_main_cpu;   /* the game's main thread, for hang samples */
@@ -22,13 +25,14 @@ int host_platform_init(int argc, char **argv);   /* window, audio, input; per ho
 
 static int usage(void) {
     fprintf(stderr, "usage: animus-run --game <folder> --exe <name> [--save <folder>] [--guest-root C:\\Game] "
-                    "[--log <file>] [--cd-label LABEL] [-- args]\n");
+                    "[--log <file>] [--cd-label LABEL] [--cd-folder <folder>] [-- args]\n");
     return 2;
 }
 
 int main(int argc, char **argv) {
     const char *exe = NULL;
     const char *log_path = NULL;
+    const char *cd_folder = NULL;
     int i = 1;
     for (; i < argc; i++) {
         const char *a = argv[i];
@@ -40,10 +44,12 @@ int main(int argc, char **argv) {
         else if (strcmp(a, "--guest-root") == 0) snprintf(g_guest_root, sizeof g_guest_root, "%s", argv[++i]);
         else if (strcmp(a, "--log") == 0) log_path = argv[++i];
         else if (strcmp(a, "--cd-label") == 0) snprintf(g_cd_label, sizeof g_cd_label, "%s", argv[++i]);
+        else if (strcmp(a, "--cd-folder") == 0) cd_folder = argv[++i];
         else if (strcmp(a, "--host") == 0) i++;   /* host-specific option with a value */
         else return usage();
     }
     if (!exe) return usage();
+    if (cd_folder && cd_folder[0]) snprintf(g_cd_root, sizeof g_cd_root, "%s/%s", g_game_root, cd_folder);
     snprintf(g_command_line, sizeof g_command_line, "\"%s\\%s\"", g_guest_root, exe);
     for (; i < argc; i++) {
         size_t n = strlen(g_command_line);

@@ -134,7 +134,8 @@ extern char g_save_root[1024];    /* host folder for files the game writes */
 extern char g_guest_root[260];    /* where the game thinks it is installed, e.g. C:\Game */
 
 /* Maps a guest Windows path to a host path. Writes go under g_save_root; reads look there
- * first and then in the game folder, matching names case-insensitively. */
+ * first and then in the game folder, matching names case-insensitively. Paths on the disc
+ * drive read from g_cd_root when it is set, and cannot be written (returns 0, no path). */
 int path_map(const char *guest, char *host, size_t n, int for_write);
 int strncasecmp_portable(const char *a, const char *b, size_t n);
 void log_open(const char *path);

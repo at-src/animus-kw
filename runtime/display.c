@@ -7,6 +7,7 @@
 
 Surface g_screen;
 InputState g_input;
+void (*g_display_overlay)(uint8_t *rgba, int w, int h);
 static uint64_t g_frames;
 static uint8_t *g_rgba;
 static size_t g_rgba_size;
@@ -60,6 +61,7 @@ void display_present(const Surface *s) {
         g_rgba_size = need;
     }
     to_rgba(s, g_rgba);
+    if (g_display_overlay) g_display_overlay(g_rgba, s->w, s->h);
     host_show_frame(g_rgba, s->w, s->h, ++g_frames);
 }
 

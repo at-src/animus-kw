@@ -11,6 +11,7 @@
 #include <time.h>
 
 #include "display.h"
+#include "font5x7.h"
 #include "win32.h"
 
 #define U32 "user32.dll"
@@ -40,6 +41,7 @@
 #define WM_KEYDOWN 0x0100
 #define WM_KEYUP 0x0101
 #define WM_CHAR 0x0102
+#define WM_COMMAND 0x0111
 #define WM_SYSKEYDOWN 0x0104
 #define WM_SYSKEYUP 0x0105
 #define WM_TIMER 0x0113
@@ -66,6 +68,7 @@ typedef struct WndClass {
     uint32_t atom;
     uint32_t style, proc, extra_class, extra_window, instance, icon, cursor, background, menu;
     uint32_t class_extra_addr;
+    int is_edit;              /* the built-in EDIT class */
 } WndClass;
 
 typedef struct Window {
@@ -81,7 +84,11 @@ typedef struct Window {
     uint32_t extra;            /* guest memory for GetWindowLong offsets >= 0 */
     uint32_t extra_size;
     uint32_t create_param;
+    uint32_t userdata_edit_limit;   /* EM_LIMITTEXT for edit controls; 0 = the text buffer */
 } Window;
+
+static void edit_proc(Cpu *c);
+static void draw_edits(uint8_t *rgba, int fw, int fh);
 
 #define MAX_CLASSES 128
 #define MAX_WINDOWS 512
@@ -219,6 +226,11 @@ static uint32_t create_window(Cpu *c, uint32_t exstyle, uint32_t class_name, uin
             memset(k, 0, sizeof *k);
             snprintf(k->name, sizeof k->name, "%s", GSTR(class_name));
             k->atom = 0xc000u + (uint32_t)g_class_count++;
+            if (name_ieq(k->name, "EDIT")) {
+                k->proc = thunk_register(edit_proc, "EDIT");
+                k->is_edit = 1;
+                g_display_overlay = draw_edits;
+            }
         }
     }
     int i = 0;
@@ -259,6 +271,113 @@ static uint32_t create_window(Cpu *c, uint32_t exstyle, uint32_t class_name, uin
         }
     }
     return w->hwnd;
+}
+
+/* ------------------------------------------------------------------ edit controls
+ *
+ * The EDIT class: a single line of text the user types into, with WM_SETTEXT/WM_GETTEXT,
+ * EM_LIMITTEXT and EN_CHANGE to the parent. A game that puts edit controls over its own
+ * DirectDraw picture expects Windows to draw them on top, so their text and caret are
+ * drawn over each presented frame. */
+
+#define WM_SETTEXT 0x000c
+#define WM_GETTEXT 0x000d
+#define WM_GETTEXTLENGTH 0x000e
+#define WM_GETDLGCODE 0x0087
+#define EM_GETSEL 0x00b0
+#define EM_SETSEL 0x00b1
+#define EM_LIMITTEXT 0x00c5
+#define EN_CHANGE 0x0300
+#define ES_PASSWORD 0x0020u
+
+static void edit_changed(Window *w) {
+    Window *p = window_get(w->parent);
+    if (p) call_proc(p, WM_COMMAND, (EN_CHANGE << 16) | (w->id & 0xffff), w->hwnd);
+}
+
+static void edit_proc(Cpu *c) {
+    Window *w = window_get(ARG(0));
+    uint32_t msg = ARG(1), wp = ARG(2), lp = ARG(3);
+    if (!w) RET(4, 0);
+    size_t len = strlen(w->text);
+    uint32_t limit = w->userdata_edit_limit ? w->userdata_edit_limit : sizeof w->text - 1;
+    switch (msg) {
+    case WM_NCCREATE: RET(4, 1);
+    case WM_CHAR:
+        if (wp == 8) {
+            if (len) { w->text[len - 1] = 0; edit_changed(w); }
+        } else if (wp >= 0x20 && wp < 0x7f && len < limit && len + 1 < sizeof w->text) {
+            w->text[len] = (char)wp;
+            w->text[len + 1] = 0;
+            edit_changed(w);
+        }
+        RET(4, 0);
+    case WM_SETTEXT:
+        snprintf(w->text, sizeof w->text, "%s", lp ? GSTR(lp) : "");
+        RET(4, 1);
+    case WM_GETTEXT:
+        if (!wp) RET(4, 0);
+        snprintf((char *)HP(lp), wp, "%s", w->text);
+        RET(4, (uint32_t)strlen((char *)HP(lp)));
+    case WM_GETTEXTLENGTH: RET(4, (uint32_t)len);
+    case WM_GETDLGCODE: RET(4, 0x0081u);                  /* DLGC_WANTCHARS | DLGC_HASSETSEL-ish */
+    case EM_LIMITTEXT: w->userdata_edit_limit = wp ? wp : sizeof w->text - 1; RET(4, 0);
+    case EM_GETSEL:
+        if (wp) W32(wp, (uint32_t)len);
+        if (lp) W32(lp, (uint32_t)len);
+        RET(4, (uint32_t)len | (uint32_t)len << 16);
+    case EM_SETSEL: RET(4, 0);
+    }
+    RET(4, 0);
+}
+
+/* A window is shown only if it and every window it lies inside are visible. */
+static int shown_at(Window *w, int32_t *x, int32_t *y) {
+    *x = 0, *y = 0;
+    for (Window *v = w; v; v = window_get(v->parent)) {
+        if (!v->visible) return 0;
+        *x += v->x, *y += v->y;
+    }
+    return 1;
+}
+
+static void overlay_px(uint8_t *rgba, int fw, int fh, int x, int y, uint8_t v) {
+    if (x < 0 || y < 0 || x >= fw || y >= fh) return;
+    uint8_t *p = rgba + ((size_t)y * fw + x) * 4;
+    p[0] = p[1] = p[2] = v;
+}
+
+static void draw_edits(uint8_t *rgba, int fw, int fh) {
+    extern double guest_seconds(void);
+    int caret_on = ((int)(guest_seconds() * 2.0) & 1) == 0;
+    for (int i = 0; i < MAX_WINDOWS; i++) {
+        Window *w = &g_windows[i];
+        int32_t x0, y0;
+        if (!w->used || !w->cls || !w->cls->is_edit || !shown_at(w, &x0, &y0)) continue;
+        int scale = w->h >= 18 ? 2 : 1;
+        int adv = 6 * scale, gy = y0 + (w->h - 7 * scale) / 2, gx = x0 + 2;
+        size_t n = strlen(w->text);
+        size_t fit = (size_t)(w->w > 4 ? (w->w - 4) / adv : 0);
+        size_t first = n > fit ? n - fit : 0;     /* keep the end of the text, where typing is */
+        for (size_t k = first; k < n; k++) {
+            int ch = (w->style & ES_PASSWORD) ? '*' : (unsigned char)w->text[k];
+            if (ch < 32 || ch > 126) ch = '?';
+            const unsigned char *g = g_font5x7[ch - 32];
+            int cx = gx + (int)(k - first) * adv;
+            for (int r = 0; r < 7; r++)
+                for (int col = 0; col < 5; col++)
+                    if (g[r] & (0x10 >> col))
+                        for (int sy = 0; sy < scale; sy++)
+                            for (int sx = 0; sx < scale; sx++) {
+                                overlay_px(rgba, fw, fh, cx + col * scale + sx + 1, gy + r * scale + sy + 1, 0);
+                                overlay_px(rgba, fw, fh, cx + col * scale + sx, gy + r * scale + sy, 255);
+                            }
+        }
+        if (g_focus == w->hwnd && caret_on) {
+            int cx = gx + (int)(n - first) * adv;
+            for (int r = -1; r < 7 * scale + 1; r++) overlay_px(rgba, fw, fh, cx, gy + r, 255);
+        }
+    }
 }
 
 WINAPI_FN(CreateWindowExA) {

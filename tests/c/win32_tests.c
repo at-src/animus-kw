@@ -73,7 +73,7 @@ static uint32_t buf(uint32_t n) { return heap_alloc(n, 1); }
 
 /* ------------------------------------------------------------------ windows and messages */
 
-static int g_creates, g_timers, g_custom, g_keys, g_paints, g_setfocus, g_killfocus;
+static int g_creates, g_timers, g_custom, g_keys, g_paints, g_setfocus, g_killfocus, g_edit_changes;
 static uint32_t g_last_key;
 
 static void test_proc(Cpu *c) {
@@ -87,6 +87,7 @@ static void test_proc(Cpu *c) {
     else if (msg == 0x000f) g_paints++;
     else if (msg == 0x0007) g_setfocus++;
     else if (msg == 0x0008) g_killfocus++;
+    else if (msg == 0x0111 && (wp >> 16) == 0x0300) g_edit_changes++;   /* WM_COMMAND EN_CHANGE */
     RET(4, r);
 }
 
@@ -106,6 +107,38 @@ static void test_focus(void) {
     call("user32.dll", "ShowWindow", 2, child, 5);
     call("user32.dll", "SetFocus", 1, child);
     call("user32.dll", "DestroyWindow", 1, child);
+    CHECK(call("user32.dll", "GetFocus", 0) == top);
+    call("user32.dll", "DestroyWindow", 1, top);
+}
+
+/* An EDIT control takes typed characters, tells its parent, and is drawn over the frame. */
+static void test_edit(void) {
+    uint32_t top = call("user32.dll", "CreateWindowExA", 12, 0, str("TestClass"), str("Top"), 0x10000000u,
+                        0, 0, 640, 480, 0, 0, 0x400000, 0);
+    uint32_t ed = call("user32.dll", "CreateWindowExA", 12, 0, str("Edit"), str(""), 0x50000000u,
+                       20, 30, 200, 20, top, 7, 0x400000, 0);
+    CHECK(ed != 0);
+    call("user32.dll", "SetFocus", 1, ed);
+    int changes = g_edit_changes;
+    call("user32.dll", "SendMessageA", 4, ed, 0x0102, 'H', 0);   /* WM_CHAR */
+    call("user32.dll", "SendMessageA", 4, ed, 0x0102, 'i', 0);
+    call("user32.dll", "SendMessageA", 4, ed, 0x0102, 'x', 0);
+    call("user32.dll", "SendMessageA", 4, ed, 0x0102, 8, 0);     /* backspace */
+    uint32_t text = buf(64);
+    CHECK(call("user32.dll", "GetWindowTextA", 3, ed, text, 64) == 2 && strcmp(GSTR(text), "Hi") == 0);
+    CHECK(g_edit_changes == changes + 4);
+    call("user32.dll", "SendMessageA", 4, ed, 0x00c5, 2, 0);     /* EM_LIMITTEXT 2 */
+    call("user32.dll", "SendMessageA", 4, ed, 0x0102, 'z', 0);
+    CHECK(call("user32.dll", "SendMessageA", 4, ed, 0x000e, 0, 0) == 2);   /* WM_GETTEXTLENGTH */
+    Surface small = { buf(320 * 240), 320, 240, 320, 8, { 0 } };
+    display_present(&small);
+    int white = 0;
+    for (int y = 30; y < 50; y++)
+        for (int x = 20; x < 60; x++)
+            if (g_last_w == 320 && g_last_frame[((size_t)y * g_last_w + x) * 4] == 255 &&
+                g_last_frame[((size_t)y * g_last_w + x) * 4 + 1] == 255) white++;
+    CHECK(white > 10);
+    call("user32.dll", "ShowWindow", 2, ed, 0);
     CHECK(call("user32.dll", "GetFocus", 0) == top);
     call("user32.dll", "DestroyWindow", 1, top);
 }
@@ -750,6 +783,7 @@ int main(void) {
     test_gdi();
     test_registry();
     test_ddraw();
+    test_edit();
     test_dsound();
     test_dinput();
     test_d3d8();

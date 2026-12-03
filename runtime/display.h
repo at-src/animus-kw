@@ -18,6 +18,10 @@ void display_set_mode(int w, int h, int bpp);
 
 /* Hands a finished frame to the host: converts `s` to RGBA and shows or records it. */
 void display_present(const Surface *s);
+
+/* Drawn over each presented frame after conversion, for windows the game expects Windows
+ * to draw on top of its own picture (edit controls). Set by the Windows layer. */
+extern void (*g_display_overlay)(uint8_t *rgba, int w, int h);
 uint64_t display_frame_count(void);
 
 /* Implemented by each host (headless, browser). */

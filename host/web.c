@@ -7,6 +7,7 @@
 
 #include "audio.h"
 #include "display.h"
+#include "gpu.h"
 #include "win32.h"
 
 static volatile int g_frame_pending;
@@ -78,6 +79,7 @@ int host_platform_init(int argc, char **argv) {
         fprintf(stderr, "animus: cannot mount the browser's private storage\n");
         return 1;
     }
+    gpu_install();   /* Direct3D draws on the GPU when the page has a WebGPU device */
     for (int i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--host") != 0) continue;
         const char *kv = argv[++i];

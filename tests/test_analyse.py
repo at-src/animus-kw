@@ -307,3 +307,37 @@ def test_call_through_a_table_finds_its_targets():
     an.analyse()
     assert {t1, t2} <= an.functions[text_va].callees
     assert t1 in an.functions and t2 in an.functions
+
+
+def test_jump_table_with_a_segment_prefix():
+    # jmp dword ptr cs:[table + reg*4] with no bound before it is still read as a table.
+    from pebuild import assemble
+    b = PEBuilder()
+    text_va = b.base + b.next_rva
+
+    def body(table_va):
+        return f"""
+            and eax, 1
+            jmp dword ptr cs:[{table_va:#x} + eax*4]
+        c0:
+            mov eax, 30
+            ret
+        c1:
+            mov eax, 31
+            ret
+            int3
+        """
+
+    probe = assemble(body(0x7FFFF000), text_va)
+    table_va = text_va + len(probe)
+    code = assemble(body(table_va), text_va)
+    assert b"\x2e\xff\x24" in code  # the cs: prefix is there
+    c0 = text_va + code.index(b"\xb8\x1e\x00\x00\x00")
+    c1 = text_va + code.index(b"\xb8\x1f\x00\x00\x00")
+    b.add_section(".text", code + struct.pack("<2I", c0, c1) + b"\0" * 8, 0x60000020)
+    b.set_entry(0x1000)
+    from animus.analyse import Analyser
+    an = Analyser(PEFile(b.build()), scan_pointers=False)
+    an.analyse()
+    f = an.functions[text_va]
+    assert f.jump_tables and f.jump_tables[0].targets == [c0, c1]

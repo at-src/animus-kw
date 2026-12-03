@@ -109,6 +109,17 @@ def scan_host_imports(win32_dir: Path = REPO_ROOT / "win32") -> dict[str, set[st
     return found
 
 
+_ORDINAL = re.compile(r'\{"([a-z0-9_]+\.dll)",\s*(\d+),\s*"([A-Za-z0-9_]+)"\}')
+
+
+def known_ordinals(loader: Path = REPO_ROOT / "runtime" / "loader.c") -> dict[tuple[str, int], str]:
+    """(dll, ordinal) -> export name, from the loader's table of exports known by number."""
+    if not loader.exists():
+        return {}
+    text = loader.read_text(encoding="utf-8", errors="replace")
+    return {(m.group(1), int(m.group(2))): m.group(3) for m in _ORDINAL.finditer(text)}
+
+
 def load_registry(path: Path = IMPORT_REGISTRY) -> dict[str, set[str]]:
     """DLL -> names the host implements: from `path` when it exists, otherwise read from
     the Windows layer's sources."""
@@ -196,8 +207,10 @@ def survey_file(path: str, registry: dict[str, set[str]] | None = None) -> ExeRe
     report.other_apis = sorted({label for dll, label in OTHER_APIS.items() if dll in all_dlls})
 
     report.imports_total = len(imports)
+    ordinals = known_ordinals()
     for imp in imports:
-        if imp.label in registry.get(imp.dll, ()):
+        name = ordinals.get((imp.dll, imp.ordinal), imp.label) if imp.ordinal is not None else imp.label
+        if name in registry.get(imp.dll, ()):
             report.imports_implemented += 1
         else:
             report.imports_missing.setdefault(imp.dll, []).append(imp.label)

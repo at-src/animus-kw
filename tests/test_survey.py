@@ -128,3 +128,11 @@ def test_host_coverage_is_read_from_the_windows_layer():
     assert "Direct3DCreate8" in reg["d3d8.dll"]
     assert "GetComputerNameA" in reg["kernel32.dll"]   # literal DLL name in IMPORT(...)
     assert sum(len(v) for v in reg.values()) > 300
+
+
+def test_imports_by_ordinal_count_by_their_export_name(tmp_path):
+    # dsound.dll ordinal 1 is DirectSoundCreate; an ordinal the loader does not know stays missing.
+    exe = write_exe(tmp_path, "g.exe", {"dsound.dll": [1, 5]})
+    r = survey_file(exe, {"dsound.dll": {"DirectSoundCreate"}})
+    assert r.imports_implemented == 1
+    assert r.imports_missing == {"dsound.dll": ["#5"]}

@@ -186,12 +186,16 @@ async function play() {
   if (config.cd_label) args.push("--cd-label", config.cd_label);
   if (config.cd_folder) args.push("--cd-folder", config.cd_folder);
   if (config.registry) args.push("--host", "registry=/registry.txt");
+  if (config.stand_ins) args.push("--host", "stand_ins=/stand_ins.txt");
   const { default: createModule } = await import("./animus.mjs");
   const module = await createModule({
     arguments: args,
     print: (t) => console.log(t),
     printErr: (t) => { console.warn(t); if (t.includes('"fatal"')) status(t); },
-    preRun: [(m) => { if (config.registry) m.FS.writeFile("/registry.txt", config.registry); }],
+    preRun: [(m) => {
+      if (config.registry) m.FS.writeFile("/registry.txt", config.registry);
+      if (config.stand_ins) m.FS.writeFile("/stand_ins.txt", config.stand_ins);
+    }],
   });
   hookInput(module);
   startAudio(module);

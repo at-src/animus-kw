@@ -772,6 +772,25 @@ static void test_inflate_override(void) {
     CHECK(R32(p_out) == 0);
 }
 
+/* A DLL the game ships but that cannot run here: its exports answer with the profile's values. */
+static void test_stand_ins(void) {
+    extern int standin_load(const char *file);
+    FILE *f = fopen("stand_ins.txt", "w");
+    fputs("HelpDlg.dll|ShowAgreement|cdecl|4|1\nhelpdlg.dll|Version|stdcall|0|7\n", f);
+    fclose(f);
+    CHECK(standin_load("stand_ins.txt") == 0);
+    uint32_t h = call("kernel32.dll", "LoadLibraryA", 1, str("C:\\Game\\HELPDLG.DLL"));
+    CHECK(h != 0);
+    uint32_t show = call("kernel32.dll", "GetProcAddress", 2, h, str("ShowAgreement"));
+    uint32_t ver = call("kernel32.dll", "GetProcAddress", 2, h, str("Version"));
+    CHECK(show && ver && call("kernel32.dll", "GetProcAddress", 2, h, str("Other")) == 0);
+    uint32_t esp = C->esp;
+    PUSH32(C, 0); PUSH32(C, 0); PUSH32(C, str("terms.txt")); PUSH32(C, str("Software\\Key"));
+    CHECK(guest_call(C, show, 0, NULL) == 1);
+    C->esp = esp;
+    CHECK(guest_call(C, ver, 0, NULL) == 7);
+}
+
 int main(void) {
     if (memory_init() != 0) return 2;
     register_all_imports();
@@ -793,6 +812,7 @@ int main(void) {
     test_legacy();
     test_versions();
     test_inflate_override();
+    test_stand_ins();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

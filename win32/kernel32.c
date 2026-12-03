@@ -320,9 +320,14 @@ static const char *host_dll_name(uint32_t h) {
     return NULL;
 }
 
+uint32_t standin_handle(const char *name);
+int standin_is_handle(uint32_t h);
+uint32_t standin_proc(uint32_t h, const char *name);
+
 WINAPI_FN(GetModuleHandleA) {
     const char *name = ARG(0) ? GSTR(ARG(0)) : NULL;
     uint32_t h = module_handle(name);
+    if (!h && name) h = standin_handle(name);
     if (!h && name) h = host_dll_handle(name);
     if (!h) set_error(126);
     RET(1, h);
@@ -353,6 +358,7 @@ static uint32_t load_guest_dll(Cpu *c, const char *name) {
 WINAPI_FN(LoadLibraryA) {
     const char *name = GSTR(ARG(0));
     uint32_t h = module_handle(name);
+    if (!h) h = standin_handle(name);
     if (!h) h = host_dll_handle(name);
     if (!h) h = load_guest_dll(c, name);
     log_event("load-library", "{\"name\":\"%s\",\"handle\":%u}", jesc(name), h);
@@ -364,6 +370,7 @@ WINAPI_FN(LoadLibraryExA) {
     uint32_t a0 = ARG(0);
     const char *name = GSTR(a0);
     uint32_t h = module_handle(name);
+    if (!h) h = standin_handle(name);
     if (!h) h = host_dll_handle(name);
     if (!h) h = load_guest_dll(c, name);
     RET(3, h);
@@ -375,7 +382,9 @@ WINAPI_FN(GetProcAddress) {
     uint32_t h = ARG(0), np = ARG(1);
     const char *dll = host_dll_name(h);
     uint32_t addr = 0;
-    if (dll) {
+    if (standin_is_handle(h)) {
+        addr = np >= 0x10000 ? standin_proc(h, GSTR(np)) : 0;
+    } else if (dll) {
         if (np >= 0x10000) {
             HostFn fn = import_lookup(dll, GSTR(np));
             if (fn) {

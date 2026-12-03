@@ -81,6 +81,10 @@ int host_platform_init(int argc, char **argv) {
     for (int i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--host") != 0) continue;
         const char *kv = argv[++i];
+        if (strncmp(kv, "stand_ins=", 10) == 0) {
+            extern int standin_load(const char *file);
+            standin_load(kv + 10);
+        }
         if (strncmp(kv, "registry=", 9) == 0) {
             extern int registry_load(const char *file);
             registry_load(kv + 9);

@@ -43,7 +43,8 @@ def build_profile(prof: Profile, target: str = "native") -> Path:
     if prof.sha256 and sha256_file(exe) != prof.sha256:
         raise RuntimeError(f"{exe} does not match the profile's SHA-256")
     binary, _stats = build(str(exe), str(prof.work / "build"), target, prof.extra_entries,
-                         overrides=prof.overrides)
+                         overrides=prof.overrides,
+                         skip_dlls={str(s["dll"]).lower() for s in prof.data.get("stand_ins", {}).values()})
     if target == "web":
         from .web import stage
 
@@ -78,6 +79,10 @@ def run_goal(pid: str, goal_name: str, target: str = "native", rebuild: bool = T
         hosts.append("shots=" + ",".join(str(s) for s in goal.shots))
     if goal.input:
         hosts.append(f"input={goal.input}")
+    stand_ins = prof.stand_ins_text()
+    if stand_ins:
+        (run_dir / "stand_ins.txt").write_text(stand_ins, encoding="utf-8")
+        hosts.append(f"stand_ins={run_dir / 'stand_ins.txt'}")
     reg = _registry_file(prof, run_dir)
     if reg:
         hosts.append(f"registry={reg}")

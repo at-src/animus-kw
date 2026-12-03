@@ -157,6 +157,19 @@ def test_toml_round_trip():
     assert profile.Profile("x", data).overrides[0x401000]["routine"] == "raw-inflate-step"
 
 
+def test_stand_ins_follow_the_owner_decision(tmp_path, monkeypatch):
+    # A stand-in marked owner_accepts returns its value only after the owner accepted.
+    monkeypatch.setattr(profile, "WORK", tmp_path)
+    data = {"game": {"id": "x", "name": "X", "exe": "x.exe"},
+            "stand_ins": {"ShowAgreement": {"dll": "helpdlg.dll", "convention": "cdecl", "args": 4, "returns": 1,
+                                             "declined": 0, "owner_accepts": True}}}
+    prof = profile.Profile("x", data)
+    assert prof.stand_ins_text() == "helpdlg.dll|ShowAgreement|cdecl|4|0\n"
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x" / "local.json").write_text(json.dumps({"game_folder": "g", "licence_accepted": True}))
+    assert prof.stand_ins_text() == "helpdlg.dll|ShowAgreement|cdecl|4|1\n"
+
+
 def test_override_replaces_the_translated_body():
     # A profile override: the function calls its host routine instead of a translated body,
     # and keeps its dispatch entry.

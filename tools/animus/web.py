@@ -24,7 +24,8 @@ def stage(prof: Profile) -> Path:
             shutil.copy2(f, out / f.name)
     registry = "".join(f"{k}={v}\n" for k, v in prof.registry.items())
     config = {"name": prof.data["game"].get("name", prof.id), "exe": prof.exe, "guest_root": prof.guest_root,
-              "cd_label": prof.cd_label, "cd_folder": prof.cd_folder, "registry": registry}
+              "cd_label": prof.cd_label, "cd_folder": prof.cd_folder, "registry": registry,
+              "stand_ins": prof.stand_ins_text()}
     (out / "config.json").write_text(json.dumps(config, indent=1))
     return out
 

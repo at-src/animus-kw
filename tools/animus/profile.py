@@ -5,6 +5,10 @@ profiles/<id>/profile.toml
     [guest]     root (where the game thinks it is installed), cd_label, cd_folder (the folder
                 in the game folder that the disc drive reads from)
     [analysis]  extra_entries (guest addresses)
+    [stand_ins.<export>]  an export of a DLL the game ships that the host answers: dll,
+                convention (cdecl | stdcall), args, returns; with owner_accepts = true it returns
+                `returns` only after the owner accepted (local.json "licence_accepted": true)
+                and `declined` otherwise
     [overrides."0x<address>"]  a guest function handed to a host routine: routine, convention
                 (cdecl | stdcall), args (the stack slot of each routine argument), values
     [registry]  "HKLM\\Software\\...\\Value" = "sz:..." or "dword:..."
@@ -178,6 +182,22 @@ class Profile:
     def overrides(self) -> dict[int, dict]:
         """Guest address -> host-routine record, from [overrides."0x..."] tables."""
         return {int(k, 0): dict(v) for k, v in self.data.get("overrides", {}).items()}
+
+    @property
+    def licence_accepted(self) -> bool:
+        """The owner's own decision, kept on their machine in work/<id>/local.json."""
+        local = self.work / "local.json"
+        return bool(local.exists() and json.loads(local.read_text()).get("licence_accepted"))
+
+    def stand_ins_text(self) -> str:
+        """The host's stand-in file: dll|export|convention|arguments|value per line."""
+        lines = []
+        for export, si in self.data.get("stand_ins", {}).items():
+            value = si.get("returns", 0)
+            if si.get("owner_accepts") and not self.licence_accepted:
+                value = si.get("declined", 0)
+            lines.append(f"{si['dll']}|{export}|{si.get('convention', 'stdcall')}|{int(si.get('args', 0))}|{int(value)}\n")
+        return "".join(lines)
 
     @property
     def registry(self) -> dict:

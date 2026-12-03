@@ -119,12 +119,13 @@ def _find_ci(folder: Path, name: str) -> Path | None:
     return None
 
 
-def guest_dlls(exe: str) -> list[Path]:
+def guest_dlls(exe: str, skip: set[str] | None = None) -> list[Path]:
     """DLLs next to the executable that it imports or names, and that the host does not
-    stand in for, have code, are 32-bit x86 and are not protected; followed recursively."""
+    stand in for, have code, are 32-bit x86 and are not protected; followed recursively.
+    Names in `skip` (lower case) are left out: the profile answers their exports."""
     from .survey import PROTECTION_IMPORTS, _runtime_dlls, survey_file
     folder = Path(exe).parent
-    host = host_dlls()
+    host = host_dlls() | {n.lower() for n in (skip or set())}
     seen: set[str] = set()
     found: list[Path] = []
     work = [Path(exe)]
@@ -246,7 +247,7 @@ def compile_and_link(target: str, gen_dir: Path, out_dir: Path, jobs: int | None
 
 
 def build(exe: str, out_dir: str, target: str = "native", extra_entries=None, jobs=None,
-          overrides=None) -> tuple[Path, dict]:
+          overrides=None, skip_dlls=None) -> tuple[Path, dict]:
     """Translate the executable and the game's own DLLs next to it, then compile them with
     the engine. Each DLL is translated at the base the runtime will load it at."""
     out = Path(out_dir)
@@ -255,7 +256,7 @@ def build(exe: str, out_dir: str, target: str = "native", extra_entries=None, jo
     main = PEFile(Path(exe).read_bytes(), exe)
     stats = translate_image(main, gen, extra_entries, overrides)
     starts = {"": stats["starts"]}
-    dll_paths = guest_dlls(exe)
+    dll_paths = guest_dlls(exe, skip_dlls)
     dll_pes = [PEFile(p.read_bytes(), str(p)) for p in dll_paths]
     bases = assign_bases(main, dll_pes)
     images = []

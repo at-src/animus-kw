@@ -121,6 +121,9 @@ int host_platform_init(int argc, char **argv) {
                 if (*p == ',') p++;
                 else break;
             }
+        } else if (strncmp(kv, "stand_ins=", 10) == 0) {
+            extern int standin_load(const char *file);
+            if (standin_load(kv + 10) != 0) fprintf(stderr, "animus: cannot read stand-in file %s\n", kv + 10);
         } else if (strncmp(kv, "registry=", 9) == 0) {
             extern int registry_load(const char *file);
             if (registry_load(kv + 9) != 0) fprintf(stderr, "animus: cannot read registry file %s\n", kv + 9);

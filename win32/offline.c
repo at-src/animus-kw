@@ -2,7 +2,7 @@
  * playback, printing and the print dialog. Each function answers the way Windows does
  * when the service is present but has nothing to offer (no network providers, no codecs,
  * no printer), so a game takes its own "not available" path. */
-#include "win32.h"
+#include "com.h"
 
 #define DPX "dplayx.dll"
 #define WS "wsock32.dll"
@@ -20,27 +20,171 @@ static void log_once(const char *what, int *done) {
     log_event("offline", "{\"service\":\"%s\"}", jesc(what));
 }
 
-/* ------------------------------------------------------------------ DirectPlay */
+/* ------------------------------------------------------------------ DirectPlay
+ *
+ * DirectPlay objects that exist and answer, with no service provider behind them:
+ * DirectPlayCreate with no provider GUID (or GUID_NULL) gives an uninitialized object, as
+ * DirectX 6 does, and a named provider is DPERR_UNAVAILABLE. Enumerations list nothing,
+ * connecting is unavailable, and every session call reports that no session is open. The
+ * lobby says the game was not started from a lobby. Games use creating these objects to
+ * check for DirectX 6, so the objects must exist even though nothing can connect. */
+
+#define DPERR_UNINITIALIZED 0x887700BEu
+#define DPERR_NOTLOBBIED 0x887703F2u
+#define DP_OK 0u
+
+typedef struct DPlay { int refs; int lobby; } DPlay;
+
+static uint32_t g_vt_dp1, g_vt_dp4, g_vt_lobby;
+static void dp_init(void);
+
+static void dp_AddRef(Cpu *c) { DPlay *d = com_host(ARG(0)); RET(1, d ? (uint32_t)++d->refs : 0); }
+static void dp_Release(Cpu *c) { DPlay *d = com_host(ARG(0)); RET(1, d ? (uint32_t)(--d->refs < 0 ? 0 : d->refs) : 0); }
+
+/* Every later DirectPlay interface (2, 3, 4, A and W) extends the one before it, so the
+ * version 4 vtable answers for all of them. */
+static void dp_QueryInterface(Cpu *c) {
+    DPlay *d = com_host(ARG(0));
+    if (!d || !ARG(2)) RET(3, E_INVALIDARG);
+    d->refs++;
+    W32(ARG(2), com_object(d->lobby ? g_vt_lobby : g_vt_dp4, d));
+    log_event("dplay", "{\"query_interface\":\"%08x\"}", R32(ARG(1)));
+    RET(3, S_OK);
+}
+
+/* Enumerations succeed and call back for nothing. */
+static void dp_EnumConnections(Cpu *c) { RET(5, DP_OK); }
+static void dp_Enum5(Cpu *c) { RET(5, DP_OK); }   /* EnumGroups, EnumPlayers */
+static void dp_Enum6(Cpu *c) { RET(6, DP_OK); }   /* EnumGroupPlayers, EnumGroupsInGroup */
+static void dp_EnumSessions(Cpu *c) { RET(6, DPERR_UNINITIALIZED); }
+static void dp_InitializeConnection(Cpu *c) { RET(3, DPERR_UNAVAILABLE); }
+static void dp_Initialize(Cpu *c) { RET(2, DPERR_UNAVAILABLE); }
+static void dp_Close(Cpu *c) { RET(1, DP_OK); }
+static void dp_GetMessageCount(Cpu *c) { if (ARG(2)) W32(ARG(2), 0); RET(3, DP_OK); }
+
+/* No session is open, so anything that needs one says so. One per argument count. */
+static void dp_none2(Cpu *c) { RET(2, DPERR_UNINITIALIZED); }
+static void dp_none3(Cpu *c) { RET(3, DPERR_UNINITIALIZED); }
+static void dp_none4(Cpu *c) { RET(4, DPERR_UNINITIALIZED); }
+static void dp_none5(Cpu *c) { RET(5, DPERR_UNINITIALIZED); }
+static void dp_none6(Cpu *c) { RET(6, DPERR_UNINITIALIZED); }
+static void dp_none7(Cpu *c) { RET(7, DPERR_UNINITIALIZED); }
+static void dp_none10(Cpu *c) { RET(10, DPERR_UNINITIALIZED); }
+
+/* The lobby: not started from one, no registered applications, no providers to address. */
+static void lb_GetConnectionSettings(Cpu *c) { RET(4, DPERR_NOTLOBBIED); }
+static void lb_EnumLocalApplications(Cpu *c) { RET(4, DP_OK); }
+static void lb_EnumAddressTypes(Cpu *c) { RET(5, DP_OK); }
+static void lb_EnumAddress(Cpu *c) { RET(5, DP_OK); }
+static void lb_unavailable2(Cpu *c) { RET(2, DPERR_UNAVAILABLE); }
+static void lb_unavailable3(Cpu *c) { RET(3, DPERR_UNAVAILABLE); }
+static void lb_unavailable4(Cpu *c) { RET(4, DPERR_UNAVAILABLE); }
+static void lb_unavailable5(Cpu *c) { RET(5, DPERR_UNAVAILABLE); }
+static void lb_unavailable6(Cpu *c) { RET(6, DPERR_UNAVAILABLE); }
+static void lb_unavailable7(Cpu *c) { RET(7, DPERR_UNAVAILABLE); }
+
+#define DM(name, fn) { name, fn }
+
+static void dp_init(void) {
+    if (g_vt_dp1) return;
+    static const ComMethod v1[] = {
+        DM("QueryInterface", dp_QueryInterface), DM("AddRef", dp_AddRef), DM("Release", dp_Release),
+        DM("AddPlayerToGroup", dp_none3), DM("Close", dp_Close), DM("CreatePlayer", dp_none5),
+        DM("CreateGroup", dp_none3), DM("DeletePlayerFromGroup", dp_none3), DM("DestroyPlayer", dp_none2),
+        DM("DestroyGroup", dp_none2), DM("EnableNewPlayers", dp_none2), DM("EnumGroupPlayers", dp_Enum5),
+        DM("EnumGroups", dp_Enum5), DM("EnumPlayers", dp_Enum5), DM("EnumSessions", dp_EnumSessions),
+        DM("GetCaps", dp_none2), DM("GetMessageCount", dp_GetMessageCount), DM("GetPlayerCaps", dp_none3),
+        DM("GetPlayerName", dp_none6), DM("Initialize", dp_Initialize), DM("Open", dp_none2),
+        DM("Receive", dp_none6), DM("SaveSession", dp_none2), DM("Send", dp_none6), DM("SetPlayerName", dp_none4),
+    };
+    g_vt_dp1 = com_vtable("IDirectPlay", v1, (int)(sizeof v1 / sizeof v1[0]));
+    static const ComMethod v4[] = {
+        DM("QueryInterface", dp_QueryInterface), DM("AddRef", dp_AddRef), DM("Release", dp_Release),
+        DM("AddPlayerToGroup", dp_none3), DM("Close", dp_Close), DM("CreateGroup", dp_none6),
+        DM("CreatePlayer", dp_none7), DM("DeletePlayerFromGroup", dp_none3), DM("DestroyGroup", dp_none2),
+        DM("DestroyPlayer", dp_none2), DM("EnumGroupPlayers", dp_Enum6), DM("EnumGroups", dp_Enum5),
+        DM("EnumPlayers", dp_Enum5), DM("EnumSessions", dp_EnumSessions), DM("GetCaps", dp_none3),
+        DM("GetGroupData", dp_none5), DM("GetGroupName", dp_none4), DM("GetMessageCount", dp_GetMessageCount),
+        DM("GetPlayerAddress", dp_none4), DM("GetPlayerCaps", dp_none4), DM("GetPlayerData", dp_none5),
+        DM("GetPlayerName", dp_none4), DM("GetSessionDesc", dp_none3), DM("Initialize", dp_Initialize),
+        DM("Open", dp_none3), DM("Receive", dp_none6), DM("Send", dp_none6), DM("SetGroupData", dp_none5),
+        DM("SetGroupName", dp_none4), DM("SetPlayerData", dp_none5), DM("SetPlayerName", dp_none4),
+        DM("SetSessionDesc", dp_none3),
+        DM("AddGroupToGroup", dp_none3), DM("CreateGroupInGroup", dp_none7), DM("DeleteGroupFromGroup", dp_none3),
+        DM("EnumConnections", dp_EnumConnections), DM("EnumGroupsInGroup", dp_Enum6),
+        DM("GetGroupConnectionSettings", dp_none5), DM("InitializeConnection", dp_InitializeConnection),
+        DM("SecureOpen", dp_none5), DM("SendChatMessage", dp_none5), DM("SetGroupConnectionSettings", dp_none4),
+        DM("StartSession", dp_none3), DM("GetGroupFlags", dp_none3), DM("GetGroupParent", dp_none3),
+        DM("GetPlayerAccount", dp_none5), DM("GetPlayerFlags", dp_none3),
+        DM("GetGroupOwner", dp_none3), DM("SetGroupOwner", dp_none3), DM("SendEx", dp_none10),
+        DM("GetMessageQueue", dp_none6), DM("CancelMessage", dp_none3), DM("CancelPriority", dp_none4),
+    };
+    g_vt_dp4 = com_vtable("IDirectPlay4", v4, (int)(sizeof v4 / sizeof v4[0]));
+    static const ComMethod lb[] = {
+        DM("QueryInterface", dp_QueryInterface), DM("AddRef", dp_AddRef), DM("Release", dp_Release),
+        DM("Connect", lb_unavailable4), DM("CreateAddress", lb_unavailable7), DM("EnumAddress", lb_EnumAddress),
+        DM("EnumAddressTypes", lb_EnumAddressTypes), DM("EnumLocalApplications", lb_EnumLocalApplications),
+        DM("GetConnectionSettings", lb_GetConnectionSettings), DM("ReceiveLobbyMessage", lb_unavailable6),
+        DM("RunApplication", lb_unavailable5), DM("SendLobbyMessage", lb_unavailable5),
+        DM("SetConnectionSettings", lb_unavailable4), DM("SetLobbyMessageEvent", lb_unavailable4),
+        DM("CreateCompoundAddress", lb_unavailable5),
+        DM("ConnectEx", lb_unavailable5), DM("RegisterApplication", lb_unavailable3),
+        DM("UnregisterApplication", lb_unavailable3), DM("WaitForConnectionSettings", lb_unavailable2),
+    };
+    g_vt_lobby = com_vtable("IDirectPlayLobby3", lb, (int)(sizeof lb / sizeof lb[0]));
+}
+
+static uint32_t dp_new(int lobby, int v1) {
+    dp_init();
+    DPlay *d = calloc(1, sizeof *d);
+    d->refs = 1;
+    d->lobby = lobby;
+    return com_object(lobby ? g_vt_lobby : v1 ? g_vt_dp1 : g_vt_dp4, d);
+}
+
+static int is_null_guid(uint32_t g) {
+    if (!g) return 1;
+    for (int i = 0; i < 16; i++) if (R8(g + (uint32_t)i)) return 0;
+    return 1;
+}
 
 static int g_dp_logged;
 
-/* No service provider can be created: DPERR_UNAVAILABLE, and no object. */
 WINAPI_FN(DirectPlayCreate) {
     log_once("directplay", &g_dp_logged);
-    if (ARG(1)) W32(ARG(1), 0);
-    RET(3, DPERR_UNAVAILABLE);
+    if (!ARG(1)) RET(3, E_INVALIDARG);
+    if (!is_null_guid(ARG(0))) { W32(ARG(1), 0); RET(3, DPERR_UNAVAILABLE); }
+    W32(ARG(1), dp_new(0, 1));
+    RET(3, DP_OK);
 }
 
 WINAPI_FN(DirectPlayLobbyCreateA) {
     log_once("directplay", &g_dp_logged);
-    if (ARG(1)) W32(ARG(1), 0);
-    RET(5, DPERR_UNAVAILABLE);
+    if (!ARG(1)) RET(5, E_INVALIDARG);
+    W32(ARG(1), dp_new(1, 0));
+    RET(5, DP_OK);
 }
 
 /* Enumeration succeeds and lists no service providers. */
 WINAPI_FN(DirectPlayEnumerateA) {
     log_once("directplay", &g_dp_logged);
-    RET(2, 0);
+    RET(2, DP_OK);
+}
+
+static uint32_t dp_factory(Cpu *c, const uint8_t *clsid, const uint8_t *iid, uint32_t *out) {
+    (void)c; (void)iid;
+    uint8_t lobby[16];
+    guid_parse("2FE8F810-B2A5-11D0-A787-0000F803ABFC", lobby);
+    *out = dp_new(memcmp(clsid, lobby, 16) == 0, 0);
+    return S_OK;
+}
+
+void dplay_register(void) {
+    uint8_t clsid[16];
+    guid_parse("D1EB6D20-8923-11D0-9D97-00A0C90A43CB", clsid);
+    com_register_class(clsid, dp_factory, "DirectPlay");
+    guid_parse("2FE8F810-B2A5-11D0-A787-0000F803ABFC", clsid);
+    com_register_class(clsid, dp_factory, "DirectPlayLobby");
 }
 
 /* ------------------------------------------------------------------ Winsock

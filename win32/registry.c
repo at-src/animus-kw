@@ -7,6 +7,7 @@ extern const ImportTable kernel32_imports, user32_imports, gdi32_imports, system
 void ddraw_register(void);
 void dsound_register(void);
 void dinput_register(void);
+void dplay_register(void);
 
 void register_all_imports(void) {
     import_register_table(&kernel32_imports);
@@ -21,4 +22,5 @@ void register_all_imports(void) {
     ddraw_register();
     dsound_register();
     dinput_register();
+    dplay_register();
 }

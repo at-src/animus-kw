@@ -521,8 +521,8 @@ static void test_legacy(void) {
     uint32_t h = call("kernel32.dll", "_lopen", 2, str("C:\\Game\\old.bin"), 0);
     CHECK(h != 0xffffffffu);
     CHECK(call("kernel32.dll", "_llseek", 3, h, 4, 0) == 4);
-    uint32_t buf = str("xxxxxxxx");
-    CHECK(call("kernel32.dll", "_lread", 3, h, buf, 3) == 3 && memcmp(HP(buf), "456", 3) == 0);
+    uint32_t rb = str("xxxxxxxx");
+    CHECK(call("kernel32.dll", "_lread", 3, h, rb, 3) == 3 && memcmp(HP(rb), "456", 3) == 0);
     CHECK(call("kernel32.dll", "_llseek", 3, h, 0, 2) == 10);
     CHECK(call("kernel32.dll", "_lclose", 1, h) == 0);
     uint32_t of = str("..........................................................................................................................................");
@@ -531,7 +531,18 @@ static void test_legacy(void) {
     CHECK(call("kernel32.dll", "OpenFile", 3, str("C:\\Game\\none.bin"), of, 0x4000) == 0xffffffffu);
     CHECK(R16(of + 2) == 2);
     uint32_t pp = str("....");
-    CHECK(call("dplayx.dll", "DirectPlayCreate", 3, 0, pp, 0) == 0x8877010Eu && R32(pp) == 0);
+    uint32_t sp = buf(16);
+    W32(sp, 0x12345678u);
+    CHECK(call("dplayx.dll", "DirectPlayCreate", 3, sp, pp, 0) == 0x8877010Eu && R32(pp) == 0);
+    CHECK(call("dplayx.dll", "DirectPlayCreate", 3, 0, pp, 0) == 0 && R32(pp) != 0);
+    uint32_t dp = R32(pp), dp4 = buf(4), iid = buf(16);
+    CHECK(guest_call(C, R32(R32(dp)), 3, (uint32_t[]){ dp, iid, dp4 }) == 0 && R32(dp4) != 0);
+    uint32_t vt4 = R32(R32(dp4));
+    CHECK(guest_call(C, R32(vt4 + 4 * 35), 5, (uint32_t[]){ R32(dp4), 0, 0, 0, 0 }) == 0);   /* EnumConnections */
+    CHECK(guest_call(C, R32(vt4 + 4 * 24), 3, (uint32_t[]){ R32(dp4), 0, 0 }) == 0x887700BEu);   /* Open */
+    CHECK(call("dplayx.dll", "DirectPlayLobbyCreateA", 5, 0, pp, 0, 0, 0) == 0 && R32(pp) != 0);
+    uint32_t lb = R32(pp);
+    CHECK(guest_call(C, R32(R32(lb) + 4 * 8), 4, (uint32_t[]){ lb, 0, 0, buf(4) }) == 0x887703F2u);   /* GetConnectionSettings */
     uint32_t he = call("wsock32.dll", "gethostbyname", 1, str("localhost"));
     CHECK(he != 0 && R16(he + 8) == 2 && R8(R32(R32(he + 12))) == 127);
     CHECK(call("wsock32.dll", "gethostbyname", 1, str("example.invalid")) == 0);

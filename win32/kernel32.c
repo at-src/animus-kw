@@ -393,12 +393,22 @@ WINAPI_FN(GetProcAddress) {
     RET(2, addr);
 }
 
+/* The guest path of a module: the system folder for a DLL the host stands in for, the
+ * install folder for the game's own images. */
+static void module_path(uint32_t h, char *path, size_t n) {
+    const char *sys = host_dll_name(h);
+    if (sys) { snprintf(path, n, "C:\\Windows\\System32\\%s", sys); return; }
+    const LoadedImage *img = h ? image_by_base(h) : NULL;
+    if (!img) img = image_main();
+    snprintf(path, n, "%s\\%s", g_guest_root, img ? img->name : "game.exe");
+}
+
+int host_dll_known(const char *name) { return host_dll_handle(name) != 0; }
+
 WINAPI_FN(GetModuleFileNameA) {
     uint32_t h = ARG(0), buf = ARG(1), size = ARG(2);
     char path[300];
-    const LoadedImage *main = image_main();
-    snprintf(path, sizeof path, "%s\\%s", g_guest_root, main ? main->name : "game.exe");
-    (void)h;
+    module_path(h, path, sizeof path);
     uint32_t n = (uint32_t)strlen(path);
     if (size == 0) RET(3, 0);
     if (n >= size) n = size - 1;
@@ -410,8 +420,7 @@ WINAPI_FN(GetModuleFileNameA) {
 WINAPI_FN(GetModuleFileNameW) {
     uint32_t buf = ARG(1), size = ARG(2);
     char path[300];
-    const LoadedImage *main = image_main();
-    snprintf(path, sizeof path, "%s\\%s", g_guest_root, main ? main->name : "game.exe");
+    module_path(ARG(0), path, sizeof path);
     uint32_t n = (uint32_t)strlen(path);
     if (size == 0) RET(3, 0);
     if (n >= size) n = size - 1;

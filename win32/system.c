@@ -462,9 +462,193 @@ WINAPI_FN(CoFreeUnusedLibraries) { RET(0, 0); }
 
 /* ------------------------------------------------------------------ version */
 
-WINAPI_FN(GetFileVersionInfoSizeA) { if (ARG(1)) W32(ARG(1), 0); RET(2, 0); }
-WINAPI_FN(GetFileVersionInfoA) { RET(4, 0); }
-WINAPI_FN(VerQueryValueA) { RET(4, 0); }
+/* ------------------------------------------------------------------ version.dll
+ *
+ * Version resources come from the file itself when it is in the game or save folder: the
+ * RT_VERSION resource is read out of the PE file. A DLL the host stands in for (a system
+ * DLL) gets a version block with only VS_FIXEDFILEINFO, numbered as the Windows XP SP2
+ * files GetVersion's system ships: 5.3.2600.2180 for the DirectX DLLs, 5.1.2600.2180 for
+ * the others. VerQueryValueA walks
+ * the block the guest holds: "\" gives the fixed info, other paths find the named child, and
+ * string values are returned as ANSI copies. */
+
+int host_dll_known(const char *name);   /* kernel32.c */
+static void set_error(uint32_t e) { if (t_self) t_self->last_error = e; }
+
+static uint32_t rd32h(const uint8_t *p) { return (uint32_t)p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint16_t rd16h(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
+
+/* The first RT_VERSION resource of a PE file, copied into a malloc'd buffer. */
+static uint8_t *file_version_resource(const char *host, uint32_t *len) {
+    FILE *f = fopen(host, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *b = n > 0x40 ? malloc((size_t)n) : NULL;
+    if (!b || fread(b, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(b); return NULL; }
+    fclose(f);
+    uint8_t *out = NULL;
+    uint32_t nt = rd32h(b + 0x3c);
+    if (nt + 0xf8 > (uint32_t)n || memcmp(b + nt, "PE\0\0", 4) != 0) goto done;
+    {
+        const uint8_t *coff = b + nt + 4, *opt = coff + 20;
+        uint16_t nsec = rd16h(coff + 2), optsz = rd16h(coff + 16);
+        uint32_t res_rva = rd32h(opt + 96 + 2 * 8);
+        if (!res_rva) goto done;
+        const uint8_t *sec = opt + optsz;
+        #define RVA_OFF(rva, out_off) do { out_off = 0; \
+            for (int i_ = 0; i_ < nsec; i_++) { const uint8_t *s_ = sec + 40 * i_; \
+                uint32_t va_ = rd32h(s_ + 12), vs_ = rd32h(s_ + 8), rs_ = rd32h(s_ + 16), ro_ = rd32h(s_ + 20); \
+                uint32_t sz_ = vs_ > rs_ ? vs_ : rs_; \
+                if ((rva) >= va_ && (rva) < va_ + sz_) { out_off = ro_ + ((rva) - va_); break; } } } while (0)
+        uint32_t root;
+        RVA_OFF(res_rva, root);
+        if (!root || root + 16 > (uint32_t)n) goto done;
+        /* type 16 (RT_VERSION), then the first name, then the first language */
+        uint32_t dir = root, entry = 0;
+        for (int level = 0; level < 3; level++) {
+            uint16_t named = rd16h(b + dir + 12), ids = rd16h(b + dir + 14);
+            uint32_t pick = 0;
+            for (uint32_t i = 0; i < (uint32_t)named + ids && dir + 16 + 8 * i + 8 <= (uint32_t)n; i++) {
+                uint32_t e = dir + 16 + 8 * i;
+                if (level == 0 && rd32h(b + e) != 16) continue;
+                pick = rd32h(b + e + 4);
+                break;
+            }
+            if (!pick) goto done;
+            if (level < 2) {
+                if (!(pick & 0x80000000u)) goto done;
+                dir = root + (pick & 0x7fffffffu);
+            } else {
+                if (pick & 0x80000000u) goto done;
+                entry = root + pick;
+            }
+        }
+        uint32_t data_rva = rd32h(b + entry), size = rd32h(b + entry + 4), off;
+        RVA_OFF(data_rva, off);
+        #undef RVA_OFF
+        if (!off || off + size > (uint32_t)n) goto done;
+        out = malloc(size);
+        memcpy(out, b + off, size);
+        *len = size;
+    }
+done:
+    free(b);
+    return out;
+}
+
+static const char *base_name(const char *path) {
+    const char *a = strrchr(path, '\\'), *b = strrchr(path, '/');
+    const char *s = a > b ? a : b;
+    return s ? s + 1 : path;
+}
+
+/* A version block for a system DLL: VS_VERSION_INFO with VS_FIXEDFILEINFO only. */
+static int is_directx_dll(const char *name) {
+    static const char *dx[] = { "ddraw", "d3d", "dinput", "dsound", "dplay", "dxdiag", "dmusic", NULL };
+    for (int i = 0; dx[i]; i++) if (strncasecmp_portable(name, dx[i], strlen(dx[i])) == 0) return 1;
+    return 0;
+}
+
+static uint8_t *system_version_block(const char *name, uint32_t *len) {
+    static const char key[] = "VS_VERSION_INFO";
+    uint8_t *v = calloc(1, 92);
+    v[0] = 92; v[2] = 52;                       /* wLength, wValueLength; wType 0 = binary */
+    for (int i = 0; key[i]; i++) v[6 + 2 * i] = (uint8_t)key[i];
+    uint32_t ms = is_directx_dll(name) ? 0x00050003u : 0x00050001u;
+    uint32_t fixed[13] = { 0xFEEF04BDu, 0x00010000u, ms, 0x0A280884u, ms, 0x0A280884u,
+                           0x3fu, 0, 0x00040004u, 2, 0, 0, 0 };
+    memcpy(v + 40, fixed, sizeof fixed);
+    *len = 92;
+    return v;
+}
+
+static uint8_t *version_block(const char *guest, uint32_t *len) {
+    char host[1024];
+    if (path_map(guest, host, sizeof host, 0)) {
+        uint8_t *v = file_version_resource(host, len);
+        if (v) return v;
+        set_error(1813);                        /* ERROR_RESOURCE_TYPE_NOT_FOUND */
+        return NULL;
+    }
+    if (host_dll_known(base_name(guest))) return system_version_block(base_name(guest), len);
+    set_error(2);
+    return NULL;
+}
+
+WINAPI_FN(GetFileVersionInfoSizeA) {
+    uint32_t len = 0;
+    uint8_t *v = version_block(GSTR(ARG(0)), &len);
+    if (ARG(1)) W32(ARG(1), 0);
+    free(v);
+    log_event("version", "{\"file\":\"%s\",\"size\":%u}", jesc(GSTR(ARG(0))), v ? len : 0);
+    RET(2, v ? len : 0);
+}
+
+WINAPI_FN(GetFileVersionInfoA) {
+    uint32_t len = 0, want = ARG(2), out = ARG(3);
+    uint8_t *v = version_block(GSTR(ARG(0)), &len);
+    if (!v) RET(4, 0);
+    memcpy(HP(out), v, len < want ? len : want);
+    free(v);
+    RET(4, 1);
+}
+
+/* Child blocks: wLength, wValueLength, wType, a wide key, padding to 4, the value, padding,
+ * then children. Returns the block whose key matches, or 0. */
+static uint32_t ver_value_offset(uint32_t blk) {
+    uint32_t k = blk + 6;
+    while (R16(k)) k += 2;
+    k += 2;
+    return blk + ((k - blk + 3) & ~3u);
+}
+
+static int ver_key_is(uint32_t blk, const char *want, size_t n) {
+    uint32_t k = blk + 6;
+    for (size_t i = 0; i < n; i++, k += 2)
+        if (tolower(R16(k) & 0xff) != tolower((unsigned char)want[i]) || R16(k) >= 0x100) return 0;
+    return R16(k) == 0;
+}
+
+static uint32_t ver_child(uint32_t blk, const char *want, size_t n) {
+    uint32_t end = blk + R16(blk);
+    uint32_t val = ver_value_offset(blk);
+    uint32_t vlen = R16(blk + 2) * (R16(blk + 4) == 1 ? 2u : 1u);
+    uint32_t child = (val + vlen + 3) & ~3u;
+    while (child + 6 <= end && R16(child)) {
+        if (ver_key_is(child, want, n)) return child;
+        child = (child + R16(child) + 3) & ~3u;
+    }
+    return 0;
+}
+
+WINAPI_FN(VerQueryValueA) {
+    uint32_t blk = ARG(0), outp = ARG(2), lenp = ARG(3);
+    const char *path = GSTR(ARG(1));
+    while (*path == '\\') path++;
+    while (*path) {
+        const char *end = strchr(path, '\\');
+        size_t n = end ? (size_t)(end - path) : strlen(path);
+        blk = ver_child(blk, path, n);
+        if (!blk) RET(4, 0);
+        path += n;
+        while (*path == '\\') path++;
+    }
+    uint32_t val = ver_value_offset(blk);
+    uint32_t vlen = R16(blk + 2);
+    if (R16(blk + 4) == 1) {
+        /* a text value: hand out an ANSI copy */
+        uint32_t copy = heap_alloc(vlen + 1, 1);
+        for (uint32_t i = 0; i < vlen; i++) W8(copy + i, (uint8_t)R16(val + 2 * i));
+        W32(outp, copy);
+        if (lenp) W32(lenp, vlen ? vlen - 1 : 0);
+    } else {
+        W32(outp, val);
+        if (lenp) W32(lenp, vlen);
+    }
+    RET(4, vlen != 0);
+}
 
 /* ------------------------------------------------------------------ imm32: no input method */
 

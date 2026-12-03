@@ -548,6 +548,23 @@ static void test_legacy(void) {
     CHECK(call("wsock32.dll", "gethostbyname", 1, str("example.invalid")) == 0);
 }
 
+/* A DLL the host stands in for has a system path and a version block games can read. */
+static void test_versions(void) {
+    uint32_t h = call("kernel32.dll", "GetModuleHandleA", 1, str("dplayx.dll"));
+    CHECK(h != 0);
+    uint32_t path = buf(260);
+    CHECK(call("kernel32.dll", "GetModuleFileNameA", 3, h, path, 260) > 0);
+    CHECK(strcmp(GSTR(path), "C:\\Windows\\System32\\dplayx.dll") == 0);
+    uint32_t size = call("version.dll", "GetFileVersionInfoSizeA", 2, path, 0);
+    CHECK(size >= 92);
+    uint32_t blk = buf(size);
+    CHECK(call("version.dll", "GetFileVersionInfoA", 4, path, 0, size, blk) == 1);
+    uint32_t out = buf(4), len = buf(4);
+    CHECK(call("version.dll", "VerQueryValueA", 4, blk, str("\\"), out, len) == 1);
+    CHECK(R32(len) == 52 && R32(R32(out)) == 0xFEEF04BDu && R32(R32(out) + 8) == 0x00050003u);
+    CHECK(call("version.dll", "GetFileVersionInfoSizeA", 2, str("C:\\Game\\none.dll"), 0) == 0);
+}
+
 int main(void) {
     if (memory_init() != 0) return 2;
     register_all_imports();
@@ -564,6 +581,7 @@ int main(void) {
     test_paths();
     test_mapping();
     test_legacy();
+    test_versions();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

@@ -12,7 +12,7 @@ const DRAW_WORDS = 8 + PIPELINE_WORDS + MAX_TEX + UNIFORM_WORDS;
 const UNIFORM_SLOT = 768;              // bytes per draw, a multiple of the 256-byte offset alignment
 const NO_ALPHA = new Set([22, 23, 24]); // X8R8G8B8, R5G6B5, X1R5G5B5: alpha reads as 1
 
-const STAGES_WGSL = /* wgsl */ `
+const COMMON_WGSL = /* wgsl */ `
 struct Stage {
   colorop: i32, ca1: i32, ca2: i32, ca0: i32,
   alphaop: i32, aa1: i32, aa2: i32, aa0: i32,
@@ -26,15 +26,6 @@ struct U {
   st: array<Stage, 8>,
 }
 @group(0) @binding(0) var<uniform> u: U;
-@group(1) @binding(0) var t0: texture_2d<f32>;
-@group(1) @binding(1) var t1: texture_2d<f32>;
-@group(1) @binding(2) var t2: texture_2d<f32>;
-@group(1) @binding(3) var t3: texture_2d<f32>;
-@group(1) @binding(4) var t4: texture_2d<f32>;
-@group(1) @binding(5) var t5: texture_2d<f32>;
-@group(1) @binding(6) var t6: texture_2d<f32>;
-@group(1) @binding(7) var t7: texture_2d<f32>;
-
 struct VIn {
   @location(0) pos: vec4f, @location(1) diffuse: vec4f, @location(2) specular: vec4f,
   @location(3) t01: vec4f, @location(4) t23: vec4f, @location(5) t45: vec4f, @location(6) t67: vec4f,
@@ -58,80 +49,6 @@ struct VOut {
   o.t01 = v.t01; o.t23 = v.t23; o.t45 = v.t45; o.t67 = v.t67;
   o.fog = v.misc.x; o.lod = v.misc.y;
   return o;
-}
-
-fn tload(s: i32, p: vec2i, l: i32) -> vec4f {
-  switch s {
-    case 0: { return textureLoad(t0, p, l); }
-    case 1: { return textureLoad(t1, p, l); }
-    case 2: { return textureLoad(t2, p, l); }
-    case 3: { return textureLoad(t3, p, l); }
-    case 4: { return textureLoad(t4, p, l); }
-    case 5: { return textureLoad(t5, p, l); }
-    case 6: { return textureLoad(t6, p, l); }
-    default: { return textureLoad(t7, p, l); }
-  }
-}
-fn tdims(s: i32, l: i32) -> vec2i {
-  switch s {
-    case 0: { return vec2i(textureDimensions(t0, l)); }
-    case 1: { return vec2i(textureDimensions(t1, l)); }
-    case 2: { return vec2i(textureDimensions(t2, l)); }
-    case 3: { return vec2i(textureDimensions(t3, l)); }
-    case 4: { return vec2i(textureDimensions(t4, l)); }
-    case 5: { return vec2i(textureDimensions(t5, l)); }
-    case 6: { return vec2i(textureDimensions(t6, l)); }
-    default: { return vec2i(textureDimensions(t7, l)); }
-  }
-}
-fn tlevels(s: i32) -> i32 {
-  switch s {
-    case 0: { return i32(textureNumLevels(t0)); }
-    case 1: { return i32(textureNumLevels(t1)); }
-    case 2: { return i32(textureNumLevels(t2)); }
-    case 3: { return i32(textureNumLevels(t3)); }
-    case 4: { return i32(textureNumLevels(t4)); }
-    case 5: { return i32(textureNumLevels(t5)); }
-    case 6: { return i32(textureNumLevels(t6)); }
-    default: { return i32(textureNumLevels(t7)); }
-  }
-}
-
-// 1 wrap, 2 mirror, 3 clamp, 4 border (clamped, as in the reference rasterizer)
-fn wrapi(i: i32, n: i32, mode: i32) -> i32 {
-  if (mode == 2) {
-    let p = ((i % (2 * n)) + 2 * n) % (2 * n);
-    return select(2 * n - 1 - p, p, p < n);
-  }
-  if (mode == 3 || mode == 4) { return clamp(i, 0, n - 1); }
-  return ((i % n) + n) % n;
-}
-fn texel(s: i32, l: i32, x: i32, y: i32, au: i32, av: i32) -> vec4f {
-  let d = tdims(s, l);
-  return tload(s, vec2i(wrapi(x, d.x, au), wrapi(y, d.y, av)), l);
-}
-fn sample(s: i32, uv: vec2f, lod: f32) -> vec4f {
-  let st = u.st[s];
-  var level = 0;
-  let nl = tlevels(s);
-  if (st.mip != 0 && nl > 1 && lod > 0.0) { level = min(i32(lod + 0.5), nl - 1); }
-  let d = tdims(s, level);
-  let linear = select(st.mag, st.minf, lod > 0.0) >= 2;
-  let off = select(0.0, 0.5, linear);
-  let fx = uv.x * f32(d.x) - off;
-  let fy = uv.y * f32(d.y) - off;
-  let x0 = i32(floor(fx));
-  let y0 = i32(floor(fy));
-  if (!linear) { return texel(s, level, x0, y0, st.au, st.av); }
-  let ax = fx - f32(x0);
-  let ay = fy - f32(y0);
-  let a = texel(s, level, x0, y0, st.au, st.av);
-  let b = texel(s, level, x0 + 1, y0, st.au, st.av);
-  let c = texel(s, level, x0, y0 + 1, st.au, st.av);
-  let e = texel(s, level, x0 + 1, y0 + 1, st.au, st.av);
-  let top = a + (b - a) * ax;
-  let bot = c + (e - c) * ax;
-  return top + (bot - top) * ay;
 }
 
 fn coords(v: VOut, i: i32) -> vec2f {
@@ -192,6 +109,30 @@ fn combine(op: i32, a1: vec4f, a2: vec4f, a0: vec4f, d: vec4f, cur: vec4f, tx: v
   return r;
 }
 
+// One texture stage: [current, temp] in, [current, temp] out.
+fn stage(st: Stage, v: VOut, ct: array<vec4f, 2>, tx: vec4f, tf: vec4f) -> array<vec4f, 2> {
+  let cur = ct[0];
+  let tmp = ct[1];
+  let c1 = arg(st.ca1, v.diffuse, cur, tx, tf, v.specular, tmp);
+  let c2 = arg(st.ca2, v.diffuse, cur, tx, tf, v.specular, tmp);
+  let c0 = arg(st.ca0, v.diffuse, cur, tx, tf, v.specular, tmp);
+  let a1 = arg(st.aa1, v.diffuse, cur, tx, tf, v.specular, tmp);
+  let a2 = arg(st.aa2, v.diffuse, cur, tx, tf, v.specular, tmp);
+  let a0 = arg(st.aa0, v.diffuse, cur, tx, tf, v.specular, tmp);
+  var res: vec4f;
+  if (st.colorop == 24) {   // DOTPRODUCT3
+    let dp = 4.0 * dot(c1.xyz - 0.5, c2.xyz - 0.5);
+    res = vec4f(clamp(dp, 0.0, 1.0));
+  } else {
+    let rgb = clamp(combine(st.colorop, c1, c2, c0, v.diffuse, cur, tx, tf).xyz, vec3f(0.0), vec3f(1.0));
+    var al = cur.w;
+    if (st.alphaop > 1) { al = clamp(combine(st.alphaop, a1, a2, a0, v.diffuse, cur, tx, tf).w, 0.0, 1.0); }
+    res = vec4f(rgb, al);
+  }
+  if (st.temp != 0) { return array<vec4f, 2>(cur, res); }
+  return array<vec4f, 2>(res, tmp);
+}
+
 fn cmp(func: i32, a: f32, b: f32) -> bool {
   switch func {
     case 1: { return false; }
@@ -205,34 +146,28 @@ fn cmp(func: i32, a: f32, b: f32) -> bool {
   }
 }
 
+
+`;
+
+// The fragment shader for draws whose first `n` texture stages are enabled. Each stage reads
+// its own texture through its own sampler, so the shader holds only the stages a draw uses.
+function stagesWgsl(n) {
+  let decl = "", body = "";
+  for (let i = 0; i < n; i++) {
+    decl += `@group(1) @binding(${i}) var t${i}: texture_2d<f32>;\n@group(1) @binding(${i + 8}) var s${i}: sampler;\n`;
+    body += `
+  {
+    let st = u.st[${i}];
+    var tx = vec4f(1.0);
+    if (st.has != 0) { tx = textureSampleLevel(t${i}, s${i}, coords(v, st.tci), v.lod); }
+    cur_tmp = stage(st, v, cur_tmp, tx, tf);
+  }`;
+  }
+  return COMMON_WGSL + decl + `
 @fragment fn fs(v: VOut) -> @location(0) vec4f {
   let tf = unpack(u.tfactor);
-  var cur = v.diffuse;
-  var tmp = vec4f(0.0);
-  for (var i = 0; i < 8; i++) {
-    let st = u.st[i];
-    if (st.colorop <= 1) { break; }
-    var tx = vec4f(1.0);
-    if (st.has != 0) { tx = sample(i, coords(v, st.tci), v.lod); }
-    let c1 = arg(st.ca1, v.diffuse, cur, tx, tf, v.specular, tmp);
-    let c2 = arg(st.ca2, v.diffuse, cur, tx, tf, v.specular, tmp);
-    let c0 = arg(st.ca0, v.diffuse, cur, tx, tf, v.specular, tmp);
-    let a1 = arg(st.aa1, v.diffuse, cur, tx, tf, v.specular, tmp);
-    let a2 = arg(st.aa2, v.diffuse, cur, tx, tf, v.specular, tmp);
-    let a0 = arg(st.aa0, v.diffuse, cur, tx, tf, v.specular, tmp);
-    var res: vec4f;
-    if (st.colorop == 24) {   // DOTPRODUCT3
-      let dp = 4.0 * dot(c1.xyz - 0.5, c2.xyz - 0.5);
-      res = vec4f(clamp(dp, 0.0, 1.0));
-    } else {
-      let rgb = clamp(combine(st.colorop, c1, c2, c0, v.diffuse, cur, tx, tf).xyz, vec3f(0.0), vec3f(1.0));
-      var al = cur.w;
-      if (st.alphaop > 1) { al = clamp(combine(st.alphaop, a1, a2, a0, v.diffuse, cur, tx, tf).w, 0.0, 1.0); }
-      res = vec4f(rgb, al);
-    }
-    if (st.temp != 0) { tmp = res; } else { cur = res; }
-  }
-  var c = cur;
+  var cur_tmp = array<vec4f, 2>(v.diffuse, vec4f(0.0));${body}
+  var c = cur_tmp[0];
   if ((u.flags & 1u) != 0u) { c = vec4f(clamp(c.xyz + v.specular.xyz, vec3f(0.0), vec3f(1.0)), c.w); }
   if ((u.flags & 4u) != 0u && !cmp(u.alphafunc, c.w * 255.0, f32(u.alpharef))) { discard; }
   if ((u.flags & 2u) != 0u) {
@@ -242,6 +177,7 @@ fn cmp(func: i32, a: f32, b: f32) -> bool {
   return c;
 }
 `;
+}
 
 // Clears draw one triangle over the scissor rectangle: the colour is the blend constant, the
 // depth comes from a viewport whose depth range is the clear value, the stencil value from
@@ -297,15 +233,20 @@ class Executor {
       console.warn("webgpu: " + e.error.message);
     });
     device.lost?.then((info) => console.warn(`webgpu: device lost: ${info.message}`));
-    const module = device.createShaderModule({ code: STAGES_WGSL });
+    this.stageModules = [];
     const clear = device.createShaderModule({ code: CLEAR_WGSL });
     const blit = device.createShaderModule({ code: BLIT_WGSL });
-    this.modules = { module, clear, blit };
+    this.modules = { clear, blit };
+    this.samplers = new Map();
     this.uniformLayout = device.createBindGroupLayout({ entries: [{
       binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
       buffer: { type: "uniform", hasDynamicOffset: true, minBindingSize: UNIFORM_WORDS * 4 } }] });
-    this.textureLayout = device.createBindGroupLayout({ entries: Array.from({ length: MAX_TEX }, (_, i) => ({
-      binding: i, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } })) });
+    this.textureLayout = device.createBindGroupLayout({ entries: [
+      ...Array.from({ length: MAX_TEX }, (_, i) => ({
+        binding: i, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } })),
+      ...Array.from({ length: MAX_TEX }, (_, i) => ({
+        binding: i + MAX_TEX, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } })),
+    ] });
     this.drawLayout = device.createPipelineLayout({ bindGroupLayouts: [this.uniformLayout, this.textureLayout] });
     this.clearLayout = device.createPipelineLayout({ bindGroupLayouts: [] });
     this.white = device.createTexture({ size: [1, 1], format: "bgra8unorm",
@@ -379,13 +320,43 @@ class Executor {
     return p;
   }
 
-  textureGroup(words, at) {
+  stageModule(n) {
+    if (!this.stageModules[n]) this.stageModules[n] = this.device.createShaderModule({ code: stagesWgsl(n) });
+    return this.stageModules[n];
+  }
+
+  // The number of leading texture stages a draw enables (colorop above DISABLE).
+  static activeStages(words, uAt) {
+    let n = 0;
+    while (n < MAX_TEX && words[uAt + 12 + 16 * n] > 1) n++;
+    return n;
+  }
+
+  // A sampler for a stage: 1 wrap, 2 mirror, 3 clamp, 4 border (clamped, as the reference
+  // rasterizer does); point or linear filtering; nearest mip level, or level 0 without mips.
+  sampler(au, av, mag, min, mip) {
+    const key = `${au},${av},${mag},${min},${mip}`;
+    let smp = this.samplers.get(key);
+    if (!smp) {
+      const mode = (m) => (m === 2 ? "mirror-repeat" : m === 3 || m === 4 ? "clamp-to-edge" : "repeat");
+      smp = this.device.createSampler({ addressModeU: mode(au), addressModeV: mode(av),
+        magFilter: mag >= 2 ? "linear" : "nearest", minFilter: min >= 2 ? "linear" : "nearest",
+        mipmapFilter: "nearest", lodMaxClamp: mip ? 32 : 0 });
+      this.samplers.set(key, smp);
+    }
+    return smp;
+  }
+
+  textureGroup(words, at, uAt) {
     const entries = [];
     let key = "";
     for (let i = 0; i < MAX_TEX; i++) {
       const t = words[at + i] ? this.textures.get(words[at + i]) : null;
-      key += (t ? t.serial : 0) + ",";
+      const b = uAt + 12 + 16 * i;
+      const sk = [words[b + 10], words[b + 11], words[b + 12], words[b + 13], words[b + 14]];
+      key += (t ? t.serial : 0) + ":" + sk.join(".") + ",";
       entries.push({ binding: i, resource: t ? t.view : this.whiteView });
+      entries.push({ binding: i + MAX_TEX, resource: this.sampler(...sk) });
     }
     let g = this.texGroups.get(key);
     if (!g) {
@@ -409,9 +380,9 @@ class Executor {
              stencilWriteMask: sen ? swmask & 255 : 0 };
   }
 
-  drawPipeline(p, topology, hasDepth, noAlpha) {
+  drawPipeline(p, topology, hasDepth, noAlpha, stages) {
     // The stencil reference is set per draw, so it is not part of the pipeline.
-    const key = `${topology}|${hasDepth}|${noAlpha}|${Array.from(p, (v, i) => (i === 12 ? 0 : v)).join(",")}`;
+    const key = `${stages}|${topology}|${hasDepth}|${noAlpha}|${Array.from(p, (v, i) => (i === 12 ? 0 : v)).join(",")}`;
     let pipe = this.pipelines.get(key);
     if (pipe) return pipe;
     const [blend, src, dst, op] = p;
@@ -429,8 +400,8 @@ class Executor {
     const attributes = Array.from({ length: 8 }, (_, i) => ({ shaderLocation: i, offset: 16 * i, format: "float32x4" }));
     pipe = this.device.createRenderPipeline({
       layout: this.drawLayout,
-      vertex: { module: this.modules.module, entryPoint: "vs", buffers: [{ arrayStride: VERTEX_FLOATS * 4, attributes }] },
-      fragment: { module: this.modules.module, entryPoint: "fs", targets: [{ format: "rgba8unorm", blend: blendState, writeMask }] },
+      vertex: { module: this.stageModule(stages), entryPoint: "vs", buffers: [{ arrayStride: VERTEX_FLOATS * 4, attributes }] },
+      fragment: { module: this.stageModule(stages), entryPoint: "fs", targets: [{ format: "rgba8unorm", blend: blendState, writeMask }] },
       primitive,
       depthStencil: this.depthStencil(p, hasDepth),
     });
@@ -554,9 +525,9 @@ class Executor {
         if (!color || !count) continue;
         beginPass();
         if (!scissor(x0, y0, x1, y1)) continue;
-        pass.setPipeline(this.drawPipeline(p, topology, !!depth, color.noAlpha));
+        pass.setPipeline(this.drawPipeline(p, topology, !!depth, color.noAlpha, Executor.activeStages(words, uAt)));
         pass.setBindGroup(0, ugroup, [mySlot * UNIFORM_SLOT]);
-        pass.setBindGroup(1, this.textureGroup(words, texAt));
+        pass.setBindGroup(1, this.textureGroup(words, texAt, uAt));
         pass.setStencilReference(p[12] & 255);
         pass.draw(count, 1, first, 0);
       } else if (c === CMD.PRESENT) {

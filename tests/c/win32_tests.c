@@ -423,12 +423,22 @@ static void test_dsound(void) {
     CHECK(method(b, 18, 0) == 0);                                 /* Stop */
 }
 
+static uint32_t g_enum_types[4];
+static int g_enum_count;
+static void enum_cb(Cpu *c) {
+    if (g_enum_count < 4) g_enum_types[g_enum_count++] = R32(ARG(0) + 36) & 0xff;   /* dwDevType */
+    RET(2, 1);                                                                     /* DIENUM_CONTINUE */
+}
+
 static void test_dinput(void) {
     uint32_t pdi = buf(4);
     CHECK(call("dinput.dll", "DirectInputCreateA", 4, 0x400000, 0x700, pdi, 0) == 0);
     uint32_t di = R32(pdi);
     uint32_t guid = buf(16), pdev = buf(4);
     guid_parse("6F1D2B61-D5A0-11CF-BFC7-444553540000", HP(guid));
+    g_enum_count = 0;
+    CHECK(method(di, 4, 4, 0, thunk_register(enum_cb, "enum_cb"), 0, 0) == 0);   /* EnumDevices: all */
+    CHECK(g_enum_count == 2 && g_enum_types[0] == 0x12 && g_enum_types[1] == 0x13);   /* mouse, then keyboard */
     CHECK(method(di, 3, 3, guid, pdev, 0) == 0);                  /* CreateDevice(keyboard) */
     uint32_t kb = R32(pdev);
     uint32_t fmt = buf(24);

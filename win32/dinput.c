@@ -283,7 +283,11 @@ static void di_EnumDevices(Cpu *c) {
     uint32_t type = ARG(1), cb = ARG(2), ref = ARG(3);
     DInput *d = com_host(ARG(0));
     uint32_t inst = heap_alloc(600, 1);
-    for (int kind = DEV_KEYBOARD; kind <= DEV_MOUSE; kind++) {
+    /* The mouse comes before the keyboard, as Windows lists them: games that number their
+     * controllers from this list depend on the order. */
+    static const int order[2] = { DEV_MOUSE, DEV_KEYBOARD };
+    for (int k = 0; k < 2; k++) {
+        int kind = order[k];
         uint32_t t = kind == DEV_MOUSE ? (d && d->v8 ? 2u : 2u) : (d && d->v8 ? 3u : 3u);
         uint32_t want = d && d->v8 ? type : (type & 0xff);
         if (want && want != 1 && want != t && !(d && !d->v8 && want == (kind == DEV_MOUSE ? 2u : 3u))) continue;

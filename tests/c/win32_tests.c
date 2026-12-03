@@ -509,6 +509,35 @@ static void test_d3d8(void) {
     CHECK(frame_pixel(160, 150, 0) == 255 && frame_pixel(160, 150, 2) == 0);   /* red inside */
     CHECK(frame_pixel(10, 10, 2) == 255 && frame_pixel(10, 10, 0) == 0);       /* blue outside */
 
+    /* Stencil: the triangle marks stencil 1 (REPLACE), then a full-screen green draw with
+     * STENCILFUNC EQUAL 1 only lands inside it. */
+    CHECK(method(dev, 36, 6, 0, 0, 1 | 2 | 4, 0xff0000ffu, f32(1.0f), 0) == 0);   /* clear colour, z, stencil 0 */
+    method(dev, 50, 2, 52, 1);                                    /* STENCILENABLE */
+    method(dev, 50, 2, 56, 8);                                    /* STENCILFUNC always */
+    method(dev, 50, 2, 55, 3);                                    /* STENCILPASS replace */
+    method(dev, 50, 2, 57, 1);                                    /* STENCILREF 1 */
+    method(dev, 50, 2, 168, 0);                                   /* COLORWRITEENABLE off: stencil only */
+    CHECK(method(dev, 72, 4, 4, 1, tri, 20) == 0);
+    method(dev, 50, 2, 168, 0xf);
+    method(dev, 50, 2, 56, 3);                                    /* STENCILFUNC equal */
+    method(dev, 50, 2, 55, 1);                                    /* STENCILPASS keep */
+    method(dev, 50, 2, 7, 0);                                     /* ZENABLE off */
+    uint32_t full = buf(6 * 20);
+    float fq[6][2] = { {0, 0}, {320, 0}, {0, 240}, {320, 0}, {320, 240}, {0, 240} };
+    for (int i = 0; i < 6; i++) {
+        W32(full + 20 * (uint32_t)i, f32(fq[i][0])); W32(full + 20 * (uint32_t)i + 4, f32(fq[i][1]));
+        W32(full + 20 * (uint32_t)i + 8, f32(0.5f)); W32(full + 20 * (uint32_t)i + 12, f32(1.0f));
+        W32(full + 20 * (uint32_t)i + 16, 0xff00ff00u);
+    }
+    method(dev, 50, 2, 22, 1);                                    /* CULL none */
+    CHECK(method(dev, 72, 4, 4, 2, full, 20) == 0);
+    method(dev, 15, 4, 0, 0, 0, 0);
+    CHECK(frame_pixel(160, 150, 1) == 255 && frame_pixel(160, 150, 0) == 0);   /* green where stencil is 1 */
+    CHECK(frame_pixel(10, 10, 2) == 255 && frame_pixel(10, 10, 1) == 0);       /* still blue elsewhere */
+    method(dev, 50, 2, 52, 0);                                    /* STENCILENABLE off */
+    method(dev, 50, 2, 7, 1);                                     /* ZENABLE on */
+    method(dev, 50, 2, 22, 3);                                    /* CULL ccw */
+
     /* Transformed geometry: an XYZ triangle through identity world/view and an orthographic
      * projection, coloured by a texture. */
     uint32_t ptex = buf(4);

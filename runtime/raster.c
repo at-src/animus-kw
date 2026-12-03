@@ -234,10 +234,30 @@ static void blend_factor(int f, const float *src, const float *dst, float out[4]
     }
 }
 
+static uint8_t stencil_op(int op, uint8_t v, uint32_t ref) {
+    switch (op) {
+    case 2: return 0;
+    case 3: return (uint8_t)ref;
+    case 4: return v == 0xff ? v : (uint8_t)(v + 1);
+    case 5: return v == 0 ? v : (uint8_t)(v - 1);
+    case 6: return (uint8_t)~v;
+    case 7: return (uint8_t)(v + 1);
+    case 8: return (uint8_t)(v - 1);
+    default: return v;
+    }
+}
+
+static void stencil_update(const RState *s, uint8_t *st, int op) {
+    uint8_t w = (uint8_t)s->stencil_writemask;
+    *st = (uint8_t)((*st & ~w) | (stencil_op(op, *st, s->stencil_ref) & w));
+}
+
 static void shade_pixel(const RTarget *t, const RState *s, int x, int y, float z, const float *diffuse,
                         const float *specular, const float (*tex)[4], float lod, float fog) {
     float *dz = t->depth ? &t->depth[y * t->w + x] : NULL;
-    if (s->zenable && dz && !compare(s->zfunc, z, *dz)) return;
+    uint8_t *st = s->stencil && t->stencil ? &t->stencil[y * t->w + x] : NULL;
+    /* Without a stencil test the depth test can run first and skip the shading. */
+    if (!st && s->zenable && dz && !compare(s->zfunc, z, *dz)) return;
     float c[4];
     if (s->ps) {
         RPixelIn in = { diffuse, specular, tex, s->stage };
@@ -246,6 +266,20 @@ static void shade_pixel(const RTarget *t, const RState *s, int x, int y, float z
         run_stages(s, diffuse, specular, tex, lod, c);
     }
     if (s->alphatest && !compare(s->alphafunc, c[3] * 255.0f, (float)s->alpharef)) return;
+    if (st) {
+        /* Alpha test, then the stencil test, then the depth test, each step updating the
+         * stencil value by its own operation. */
+        uint32_t m = s->stencil_mask & 0xff;
+        if (!compare(s->stencil_func, (float)(s->stencil_ref & m), (float)(*st & m))) {
+            stencil_update(s, st, s->stencil_fail);
+            return;
+        }
+        if (s->zenable && dz && !compare(s->zfunc, z, *dz)) {
+            stencil_update(s, st, s->stencil_zfail);
+            return;
+        }
+        stencil_update(s, st, s->stencil_pass);
+    }
     if (s->fog) {
         float f = clamp01(fog);
         for (int k = 0; k < 3; k++) c[k] = c[k] * f + s->fog_color[k] * (1 - f);
@@ -377,7 +411,8 @@ void r_point(const RTarget *t, const RState *s, const RVertex *a) {
     shade_pixel(t, s, x, y, a->z, a->diffuse, a->specular, (const float (*)[4])a->tex, 0, a->fog);
 }
 
-void r_clear(const RTarget *t, int has_rect, int l, int tp, int r, int b, int color, uint32_t argb, int depth, float z) {
+void r_clear(const RTarget *t, int has_rect, int l, int tp, int r, int b, int color, uint32_t argb, int depth, float z,
+             int stencil, uint8_t sval) {
     int x0 = t->vx, y0 = t->vy, x1 = t->vx + t->vw, y1 = t->vy + t->vh;
     if (has_rect) { if (l > x0) x0 = l; if (tp > y0) y0 = tp; if (r < x1) x1 = r; if (b < y1) y1 = b; }
     if (x0 < 0) x0 = 0;
@@ -392,5 +427,6 @@ void r_clear(const RTarget *t, int has_rect, int l, int tp, int r, int b, int co
             else for (int x = x0; x < x1; x++) r_write_argb(row + (uint32_t)(x * bpp), t->format, argb);
         }
         if (depth && t->depth) for (int x = x0; x < x1; x++) t->depth[y * t->w + x] = z;
+        if (stencil && t->stencil) memset(t->stencil + y * t->w + x0, sval, (size_t)(x1 - x0));
     }
 }

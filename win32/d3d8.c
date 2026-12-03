@@ -52,6 +52,7 @@ typedef struct D3DSurf {
     uint32_t mem;             /* guest pixels */
     uint32_t w, h, pitch, format, usage, pool;
     float *depth;             /* depth surfaces: host depth values */
+    uint8_t *stencil;         /* depth surfaces: host stencil values */
     Res *container;
     int level;
 } D3DSurf;
@@ -274,6 +275,7 @@ static Res *surface_new(uint32_t w, uint32_t h, uint32_t fmt, uint32_t usage, ui
     if (is_depth(fmt)) {
         r->surf.depth = malloc(sizeof(float) * w * h);
         for (uint32_t i = 0; i < w * h; i++) r->surf.depth[i] = 1.0f;
+        r->surf.stencil = calloc((size_t)w * h, 1);
     }
     return r;
 }
@@ -286,6 +288,7 @@ static void res_free(Res *r) {
     for (int l = 0; l < 16; l++) free(r->decoded.level[l]);
     if (r->surf.mem) heap_free(r->surf.mem);
     free(r->surf.depth);
+    free(r->surf.stencil);
     if (r->mem) heap_free(r->mem);
     com_object_free(r->obj);
     free(r);
@@ -499,6 +502,9 @@ static void default_state(DevState *s, int autodepth) {
     s->rs[22] = 3;                  /* CULLMODE ccw */
     s->rs[23] = 4;                  /* ZFUNC lessequal */
     s->rs[25] = 8;                  /* ALPHAFUNC always */
+    s->rs[53] = s->rs[54] = s->rs[55] = 1;   /* STENCILFAIL, STENCILZFAIL, STENCILPASS keep */
+    s->rs[56] = 8;                  /* STENCILFUNC always */
+    s->rs[58] = s->rs[59] = 0xffffffffu;     /* STENCILMASK, STENCILWRITEMASK */
     s->rs[37] = 0x3f800000u;        /* FOGEND 1.0 */
     s->rs[38] = 0x3f800000u;        /* FOGDENSITY 1.0 */
     s->rs[60] = 0xffffffffu;        /* TEXTUREFACTOR */
@@ -799,6 +805,7 @@ static void setup_raster(Device *d) {
     g_rtarget.format = (int)rt->surf.format;
     Res *zs = d->zs;
     g_rtarget.depth = zs && zs->surf.w == rt->surf.w && zs->surf.h == rt->surf.h ? zs->surf.depth : NULL;
+    g_rtarget.stencil = g_rtarget.depth ? zs->surf.stencil : NULL;
     uint32_t X, Y, W, H;
     memcpy(&X, s->vp_raw, 4); memcpy(&Y, s->vp_raw + 4, 4); memcpy(&W, s->vp_raw + 8, 4); memcpy(&H, s->vp_raw + 12, 4);
     g_rtarget.vx = (int)X; g_rtarget.vy = (int)Y; g_rtarget.vw = (int)W; g_rtarget.vh = (int)H;
@@ -807,6 +814,14 @@ static void setup_raster(Device *d) {
     r->zenable = s->rs[7] != 0 && g_rtarget.depth;
     r->zwrite = s->rs[14] != 0;
     r->zfunc = (int)s->rs[23];
+    r->stencil = s->rs[52] != 0 && g_rtarget.stencil;
+    r->stencil_fail = (int)s->rs[53];
+    r->stencil_zfail = (int)s->rs[54];
+    r->stencil_pass = (int)s->rs[55];
+    r->stencil_func = (int)s->rs[56];
+    r->stencil_ref = s->rs[57];
+    r->stencil_mask = s->rs[58];
+    r->stencil_writemask = s->rs[59];
     r->alphablend = s->rs[27] != 0;
     r->srcblend = (int)s->rs[19];
     r->destblend = (int)s->rs[20];
@@ -1234,11 +1249,14 @@ static void d_Clear(Cpu *c) {
     float z = RF32(c->esp + 4 + 20);
     RTarget t = g_rtarget;
     t.depth = d->zs ? d->zs->surf.depth : NULL;
-    if (d->zs && (d->zs->surf.w != (uint32_t)t.w || d->zs->surf.h != (uint32_t)t.h)) t.depth = NULL;
-    if (!rects || !n) r_clear(&t, 0, 0, 0, 0, 0, flags & 1, color, (flags & 2) != 0, z);
+    t.stencil = d->zs ? d->zs->surf.stencil : NULL;
+    if (d->zs && (d->zs->surf.w != (uint32_t)t.w || d->zs->surf.h != (uint32_t)t.h)) t.depth = NULL, t.stencil = NULL;
+    uint8_t sval = (uint8_t)ARG(6);
+    if (!rects || !n) r_clear(&t, 0, 0, 0, 0, 0, flags & 1, color, (flags & 2) != 0, z, (flags & 4) != 0, sval);
     else for (uint32_t i = 0; i < n; i++) {
         uint32_t r = rects + 16 * i;
-        r_clear(&t, 1, (int)R32(r), (int)R32(r + 4), (int)R32(r + 8), (int)R32(r + 12), flags & 1, color, (flags & 2) != 0, z);
+        r_clear(&t, 1, (int)R32(r), (int)R32(r + 4), (int)R32(r + 8), (int)R32(r + 12), flags & 1, color, (flags & 2) != 0, z,
+                (flags & 4) != 0, sval);
     }
     RET(7, D3D_OK);
 }

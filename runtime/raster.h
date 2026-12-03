@@ -44,6 +44,10 @@ typedef int (*RPixelShader)(void *ctx, const RPixelIn *in, float out[4]);
 
 typedef struct RState {
     int zenable, zwrite, zfunc;
+    /* stencil: D3DCMPFUNC, D3DSTENCILOP (1 keep, 2 zero, 3 replace, 4 incrsat, 5 decrsat,
+     * 6 invert, 7 incr, 8 decr) for a failed stencil test, a failed depth test and a pass */
+    int stencil, stencil_func, stencil_fail, stencil_zfail, stencil_pass;
+    uint32_t stencil_ref, stencil_mask, stencil_writemask;
     int alphablend, srcblend, destblend, blendop;
     int alphatest, alpharef, alphafunc;
     int cull;                  /* 1 none, 2 cw, 3 ccw */
@@ -65,13 +69,15 @@ typedef struct RTarget {
     int w, h, pitch;
     int format;                /* 22 X8R8G8B8, 21 A8R8G8B8, 23 R5G6B5, 24 X1R5G5B5, 25 A1R5G5B5 */
     float *depth;              /* w * h, host memory; may be NULL */
+    uint8_t *stencil;          /* w * h, host memory; may be NULL */
     int vx, vy, vw, vh;        /* viewport for scissoring */
 } RTarget;
 
 void r_triangle(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b, const RVertex *c);
 void r_line(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b);
 void r_point(const RTarget *t, const RState *s, const RVertex *a);
-void r_clear(const RTarget *t, int has_rect, int l, int tp, int r, int b, int color, uint32_t argb, int depth, float z);
+void r_clear(const RTarget *t, int has_rect, int l, int tp, int r, int b, int color, uint32_t argb, int depth, float z,
+             int stencil, uint8_t sval);
 
 /* Texture sampling used by the fixed-function stages and pixel shaders. */
 void r_sample(const RStage *st, float u, float v, float lod, float out[4]);

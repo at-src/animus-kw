@@ -1,6 +1,8 @@
 // The page around the game: copies the player's game folder into the origin's private file
 // system once, starts the engine on a worker, draws frames and forwards input.
 
+import { initGpu } from "./gpu.js";
+
 const config = await (await fetch("config.json")).json();
 const $ = (id) => document.getElementById(id);
 const canvas = $("screen");
@@ -187,6 +189,8 @@ async function play() {
   if (config.cd_folder) args.push("--cd-folder", config.cd_folder);
   if (config.registry) args.push("--host", "registry=/registry.txt");
   if (config.stand_ins) args.push("--host", "stand_ins=/stand_ins.txt");
+  // With a WebGPU device the engine draws Direct3D on the GPU (gpu.js); without one, in software.
+  const gpu = await initGpu($("gpu"));
   const { default: createModule } = await import("./animus.mjs");
   const module = await createModule({
     arguments: args,
@@ -197,6 +201,8 @@ async function play() {
       if (config.stand_ins) m.FS.writeFile("/stand_ins.txt", config.stand_ins);
     }],
   });
+  // The last frame the GPU presented, as { w, h, data } with RGBA bytes, or null.
+  module.gpuSnapshot = () => (gpu ? gpu.snapshot() : Promise.resolve(null));
   hookInput(module);
   startAudio(module);
   canvas.focus();

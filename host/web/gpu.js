@@ -272,7 +272,8 @@ class Executor {
     let t = this.targets.get(addr);
     if (!t || t.w !== w || t.h !== h) {
       const tex = this.device.createTexture({ size: [w, h], format: "rgba8unorm",
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING });
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING |
+               GPUTextureUsage.COPY_DST });
       t = { tex, view: tex.createView(), w, h, fresh: true };
       this.targets.set(addr, t);
     }

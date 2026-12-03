@@ -302,57 +302,105 @@ WINAPI_FN(timeGetSystemTime) {
     RET(2, 0);
 }
 
-/* timeSetEvent: a host thread calls the guest callback (uID, uMsg, dwUser, 0, 0). */
+/* timeSetEvent: one service thread calls each due callback (uID, uMsg, dwUser, 0, 0). A
+ * periodic timer keeps its own schedule (start + n * delay), so a slow callback does not
+ * stretch the period; one that falls more than 250 ms behind starts again from now. A
+ * callback may set new timers, including re-arming itself as a one-shot. */
 typedef struct MMTimer {
     int used, periodic;
     uint32_t id, delay, proc, user;
-    volatile int stop;
+    double due;
 } MMTimer;
 
 #define MAX_MMTIMERS 32
 static MMTimer g_mm[MAX_MMTIMERS];
+static pthread_mutex_t g_mm_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_mm_cond = PTHREAD_COND_INITIALIZER;
+static int g_mm_thread_started;
+static uint32_t g_mm_next_id = 1;
 
-static void *mm_thread(void *p) {
-    MMTimer *t = p;
+static double mm_now(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+static void *mm_thread(void *arg) {
+    (void)arg;
     GuestThread *gt = thread_create_record(0x100000);
     t_self = gt;
-    do {
-        struct timespec ts = { (time_t)(t->delay / 1000), (long)(t->delay % 1000) * 1000000L };
-        nanosleep(&ts, NULL);
-        if (t->stop) break;
-        uint32_t args[5] = { t->id, 0, t->user, 0, 0 };
-        guest_call(&gt->cpu, t->proc, 5, args);
-    } while (t->periodic && !t->stop);
-    t->used = 0;
+    pthread_mutex_lock(&g_mm_lock);
+    for (;;) {
+        int next = -1;
+        for (int i = 0; i < MAX_MMTIMERS; i++)
+            if (g_mm[i].used && (next < 0 || g_mm[i].due < g_mm[next].due)) next = i;
+        if (next < 0) {
+            pthread_cond_wait(&g_mm_cond, &g_mm_lock);
+            continue;
+        }
+        double wait = g_mm[next].due - mm_now();
+        if (wait > 0) {
+            struct timespec ts;
+            clock_gettime(CLOCK_REALTIME, &ts);
+            long ns = ts.tv_nsec + (long)(wait * 1e9);
+            ts.tv_sec += ns / 1000000000L;
+            ts.tv_nsec = ns % 1000000000L;
+            pthread_cond_timedwait(&g_mm_cond, &g_mm_lock, &ts);
+            continue;   /* a timer may have been set or killed meanwhile */
+        }
+        MMTimer t = g_mm[next];
+        if (t.periodic) {
+            g_mm[next].due += t.delay / 1000.0;
+            if (mm_now() - g_mm[next].due > 0.25) g_mm[next].due = mm_now() + t.delay / 1000.0;
+        } else {
+            g_mm[next].used = 0;
+        }
+        pthread_mutex_unlock(&g_mm_lock);
+        uint32_t args[5] = { t.id, 0, t.user, 0, 0 };
+        guest_call(&gt->cpu, t.proc, 5, args);
+        pthread_mutex_lock(&g_mm_lock);
+    }
     return NULL;
 }
 
 WINAPI_FN(timeSetEvent) {
-    for (int i = 0; i < MAX_MMTIMERS; i++)
+    pthread_mutex_lock(&g_mm_lock);
+    if (!g_mm_thread_started) {
+        pthread_t th;
+        pthread_attr_t at;
+        pthread_attr_init(&at);
+        pthread_attr_setstacksize(&at, 16u << 20);
+        if (pthread_create(&th, &at, mm_thread, NULL) == 0) {
+            pthread_detach(th);
+            g_mm_thread_started = 1;
+        }
+    }
+    uint32_t id = 0;
+    for (int i = 0; i < MAX_MMTIMERS && !id; i++)
         if (!g_mm[i].used) {
             MMTimer *t = &g_mm[i];
-            memset(t, 0, sizeof *t);
             t->used = 1;
-            t->id = (uint32_t)i + 1;
+            t->id = id = g_mm_next_id++;
+            if (!g_mm_next_id) g_mm_next_id = 1;
             t->delay = ARG(0) ? ARG(0) : 1;
             t->proc = ARG(2);
             t->user = ARG(3);
             t->periodic = (ARG(4) & 1) != 0;
-            pthread_t th;
-            pthread_attr_t at;
-            pthread_attr_init(&at);
-            pthread_attr_setstacksize(&at, 16u << 20);
-            pthread_create(&th, &at, mm_thread, t);
-            pthread_detach(th);
-            RET(5, t->id);
+            t->due = mm_now() + t->delay / 1000.0;
         }
-    RET(5, 0);
+    pthread_cond_signal(&g_mm_cond);
+    pthread_mutex_unlock(&g_mm_lock);
+    RET(5, id);
 }
 
 WINAPI_FN(timeKillEvent) {
-    uint32_t i = ARG(0) - 1;
-    if (i < MAX_MMTIMERS) g_mm[i].stop = 1;
-    RET(1, 0);
+    uint32_t found = 0;
+    pthread_mutex_lock(&g_mm_lock);
+    for (int i = 0; i < MAX_MMTIMERS; i++)
+        if (g_mm[i].used && g_mm[i].id == ARG(0)) { g_mm[i].used = 0; found = 1; }
+    pthread_cond_signal(&g_mm_cond);
+    pthread_mutex_unlock(&g_mm_lock);
+    RET(1, found ? 0u : 11u);   /* TIMERR_NOERROR / MMSYSERR_INVALPARAM */
 }
 
 /* ------------------------------------------------------------------ winmm: devices */

@@ -3,6 +3,7 @@
  * host functions registered as thunks, so no guest code is needed. */
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "audio.h"
 #include "com.h"
@@ -825,6 +826,27 @@ static void test_inflate_override(void) {
     CHECK(R32(p_out) == 0);
 }
 
+/* Multimedia timers: a periodic timer keeps firing on one service thread, a one-shot fires
+ * once, and a killed timer stops. */
+static volatile int g_tick_periodic, g_tick_once;
+static void tick_periodic(Cpu *c) { __atomic_add_fetch(&g_tick_periodic, 1, __ATOMIC_SEQ_CST); RET(5, 0); }
+static void tick_once(Cpu *c) { __atomic_add_fetch(&g_tick_once, 1, __ATOMIC_SEQ_CST); RET(5, 0); }
+
+static void test_mm_timers(void) {
+    uint32_t per = call("winmm.dll", "timeSetEvent", 5, 10, 1, thunk_register(tick_periodic, "tick_periodic"), 0, 1);
+    uint32_t once = call("winmm.dll", "timeSetEvent", 5, 20, 1, thunk_register(tick_once, "tick_once"), 0, 0);
+    CHECK(per != 0 && once != 0 && per != once);
+    struct timespec ts = { 0, 300000000L };
+    nanosleep(&ts, NULL);
+    CHECK(call("winmm.dll", "timeKillEvent", 1, per) == 0);
+    int seen = g_tick_periodic;
+    CHECK(seen >= 10);
+    CHECK(g_tick_once == 1);
+    CHECK(call("winmm.dll", "timeKillEvent", 1, once) != 0);      /* already gone */
+    nanosleep(&ts, NULL);
+    CHECK(g_tick_periodic <= seen + 1);
+}
+
 /* A DLL the game ships but that cannot run here: its exports answer with the profile's values. */
 static void test_stand_ins(void) {
     extern int standin_load(const char *file);
@@ -866,6 +888,7 @@ int main(void) {
     test_versions();
     test_inflate_override();
     test_stand_ins();
+    test_mm_timers();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

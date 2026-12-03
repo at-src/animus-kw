@@ -617,6 +617,7 @@ export async function initGpu(canvas) {
     const wanted = ["depth-clip-control", "depth32float-stencil8"].filter((f) => adapter.features.has(f));
     const device = await adapter.requestDevice({ requiredFeatures: wanted });
     const gpu = new Executor(device, canvas, new Set(wanted));
+    gpu.adapter = adapter;   // keeps the adapter, and the instance behind it, alive with the device
     globalThis.animusGpu = gpu;
     return gpu;
   } catch (e) {

@@ -242,3 +242,68 @@ def test_to_dict_round_trips():
     assert fn["blocks"][0]["instructions"][0]["mnemonic"] == "mov"
     import json
     assert json.loads(json.dumps(d))["entry"] == start
+
+
+def test_immediates_are_swept_from_code_bytes():
+    # push imm32, mov reg, imm32 and mov r/m32, imm32 (window procedures stored on the
+    # stack, for instance) are read from raw code bytes, decoded or not.
+    from animus.analyse import _sweep_immediates
+    from pebuild import assemble
+    code = assemble("push 0x401111\nmov ecx, 0x402222\nmov dword ptr [esp+0x10], 0x403333\n"
+                    "mov dword ptr [0x500000], 0x404444\nret", 0x401000)
+    assert {0x401111, 0x402222, 0x403333, 0x404444} <= _sweep_immediates(code)
+
+
+def test_code_section_table_names_a_resume_point():
+    # A table of fragment addresses kept in the code section, one of them an instruction
+    # inside an already decoded function, makes that instruction an entry of its own.
+    from pebuild import assemble
+    b = PEBuilder()
+    text_va = b.base + b.next_rva
+    body = "mov eax, 1\nmov ecx, 2\nadd eax, ecx\nret\nint3\nmov eax, 5\nret\nint3\nmov eax, 6\nret\nint3\n"
+    code = assemble(body, text_va)
+    mid = text_va + code.index(b"\xb9\x02\x00\x00\x00")       # mov ecx, 2
+    frag5 = text_va + code.index(b"\xb8\x05\x00\x00\x00")
+    frag6 = text_va + code.index(b"\xb8\x06\x00\x00\x00")
+    b.add_section(".text", code + struct.pack("<3I", mid, frag5, frag6), 0x60000020)
+    b.set_entry(0x1000)
+    a = analyse_pe(PEFile(b.build()))
+    assert {text_va, mid, frag5, frag6} <= set(a.functions)
+
+
+def test_call_through_a_table_finds_its_targets():
+    # call [table + eax*4], with a two-entry table inside the code section and no other
+    # reference to the targets.
+    from pebuild import assemble
+    b = PEBuilder()
+    text_va = b.base + b.next_rva
+
+    def body(table_va):
+        return f"""
+            cmp eax, 1
+            ja out
+            call dword ptr [{table_va:#x} + eax*4]
+        out:
+            ret
+            int3
+            mov eax, 21
+            ret
+            int3
+            mov eax, 22
+            ret
+            int3
+        """
+
+    probe = assemble(body(0x7FFFF000), text_va)
+    table_va = text_va + len(probe)
+    code = assemble(body(table_va), text_va)
+    assert len(code) == len(probe)
+    t1 = text_va + code.index(b"\xb8\x15\x00\x00\x00")
+    t2 = text_va + code.index(b"\xb8\x16\x00\x00\x00")
+    b.add_section(".text", code + struct.pack("<2I", t1, t2), 0x60000020)
+    b.set_entry(0x1000)
+    from animus.analyse import Analyser
+    an = Analyser(PEFile(b.build()), scan_pointers=False)
+    an.analyse()
+    assert {t1, t2} <= an.functions[text_va].callees
+    assert t1 in an.functions and t2 in an.functions

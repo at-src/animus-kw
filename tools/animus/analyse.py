@@ -109,6 +109,7 @@ class Analyser:
         self._seen: set[int] = set()
         self.scan_pointers = scan_pointers
         self.pointer_entries: set[int] = set()
+        self._code_values: tuple[set[int], set[int]] | None = None
 
     # ------------------------------------------------------------ addressing
 
@@ -230,6 +231,11 @@ class Analyser:
                 return True
             if target is not None and self._is_exec(target):
                 func.callees.add(target)
+            elif target is None and thunk is None:
+                # `call [table + reg*4]`: every entry of the table is a function.
+                table = self._recover_jump_table(ins)
+                if table is not None:
+                    func.callees.update(t for t in table.targets if self._is_exec(t))
             block.successors.append(next_va)
             block.terminator = "call"
             return True
@@ -292,6 +298,9 @@ class Analyser:
     def _pointer_candidates(self) -> set[int]:
         starts, inside = self._covered()
         raw: set[int] = set()
+        # Values that name code from data: these may also point at an instruction inside a
+        # decoded function (a resume point or a fragment reached by an indirect jump).
+        stored: set[int] = set()
         # Immediate operands of decoded code (not memory displacements, not branches).
         for f in self.functions.values():
             for b in f.blocks.values():
@@ -300,29 +309,70 @@ class Analyser:
                         continue
                     for token in _HEX.findall(_BRACKETED.sub("", ins.op_str)):
                         raw.add(int(token, 16))
-        # Every byte offset of the sections that are not code: struct arrays put
-        # pointers at unaligned offsets.
         pe = self.pe
         for s in pe.sections:
-            if s.is_executable or not s.raw_size:
+            if not s.raw_size:
                 continue
             data = pe.read(s.virtual_address, min(s.raw_size, s.mapped_size))
+            if s.is_executable:
+                # Code that descent has not reached still holds addresses as immediates,
+                # and code sections can hold pointer tables of their own. The bytes do not
+                # change between rounds, so this is read once.
+                if self._code_values is None:
+                    self._code_values = (set(), set())
+                    for cs in pe.sections:
+                        if cs.is_executable and cs.raw_size:
+                            cdata = pe.read(cs.virtual_address, min(cs.raw_size, cs.mapped_size))
+                            self._code_values[0].update(_sweep_immediates(cdata))
+                            self._code_values[1].update(self._code_section_tables(cdata))
+                raw.update(self._code_values[0])
+                stored.update(self._code_values[1])
+                continue
+            # Every byte offset of the sections that are not code: struct arrays put
+            # pointers at unaligned offsets. Only aligned values may name an instruction
+            # inside a decoded function; unaligned ones are probed like immediates.
             for shift in range(4):
                 n = (len(data) - shift) // 4
                 if n <= 0:
                     continue
-                raw.update(v for (v,) in struct.iter_unpack("<I", data[shift:shift + 4 * n]))
+                values = {v for (v,) in struct.iter_unpack("<I", data[shift:shift + 4 * n])}
+                (stored if shift == 0 else raw).update(values)
         found = set()
         claimed: set[int] = set()
+        # A stored value at an instruction start inside a decoded function is an entry
+        # as it stands: its code is already known to decode. Targets of a recovered jump
+        # table are reached from their own function and are left as blocks.
+        table_targets = {t for f in self.functions.values() for jt in f.jump_tables for t in jt.targets}
+        for va in stored:
+            if va in starts and va not in self._seen and va not in table_targets and self._is_exec(va):
+                found.add(va)
+        raw |= stored
         # Lowest first: a real start comes before stray values that point into its body.
         for va in sorted(raw):
-            if va in self._seen or va in starts or va in inside or va in claimed or not self._is_exec(va):
+            if va in self._seen or va in found or va in starts or va in inside or va in claimed \
+                    or not self._is_exec(va):
                 continue
             body = self._probe(va, starts, inside)
             if body is not None:
                 found.add(va)
                 claimed |= body
         return found
+
+    def _code_section_tables(self, data: bytes) -> set[int]:
+        """Values from runs of at least three aligned 4-byte words that all point into
+        code: tables of handlers or fragments kept inside a code section."""
+        out: set[int] = set()
+        n = len(data) // 4
+        words = struct.unpack(f"<{n}I", data[:4 * n])
+        run: list[int] = []
+        for w in words + (0,):
+            if self._is_exec(w):
+                run.append(w)
+                continue
+            if len(run) >= 3:
+                out.update(run)
+            run = []
+        return out
 
     def _probe(self, va: int, starts: set[int], inside: set[int]) -> set[int] | None:
         """The interior addresses of straight-line code from `va` if it decodes cleanly to
@@ -493,6 +543,50 @@ class Analyser:
             "pointer_entries": sorted(self.pointer_entries),
             "errors": [{"address": e.address, "reason": e.reason} for e in self.errors],
         }
+
+
+def _modrm_imm_offset(code: bytes, i: int) -> int | None:
+    """For `C7 /0` at `code[i]`, the offset of its 32-bit immediate from `i`, or None
+    when the ModRM byte is not `/0`."""
+    if i + 1 >= len(code):
+        return None
+    modrm = code[i + 1]
+    mod, reg, rm = modrm >> 6, (modrm >> 3) & 7, modrm & 7
+    if reg != 0 or mod == 3:
+        return None if reg != 0 else 2
+    n = 2
+    if rm == 4:
+        if i + 2 >= len(code):
+            return None
+        base = code[i + 2] & 7
+        n += 1
+        if mod == 0 and base == 5:
+            n += 4
+    elif mod == 0 and rm == 5:
+        n += 4
+    n += {0: 0, 1: 1, 2: 4}[mod]
+    return n
+
+
+def _sweep_immediates(code: bytes) -> set[int]:
+    """32-bit immediates of `push imm32`, `mov reg, imm32` and `mov r/m32, imm32` at every
+    byte offset of a code section, whether or not descent has decoded it. Candidates
+    only: each is probed before it becomes an entry."""
+    out: set[int] = set()
+    end = len(code) - 4
+    find = code.find
+    for op in (0x68,) + tuple(range(0xB8, 0xC0)):
+        i = find(bytes([op]))
+        while 0 <= i < end:
+            out.add(struct.unpack_from("<I", code, i + 1)[0])
+            i = find(bytes([op]), i + 1)
+    i = find(b"\xc7")
+    while 0 <= i < end:
+        off = _modrm_imm_offset(code, i)
+        if off is not None and i + off + 4 <= len(code):
+            out.add(struct.unpack_from("<I", code, i + off)[0])
+        i = find(b"\xc7", i + 1)
+    return out
 
 
 def analyse_pe(pe: PEFile, extra_entries: list[int] | None = None) -> Analyser:

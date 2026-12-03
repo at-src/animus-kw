@@ -9,6 +9,7 @@
  *   input=FILE      scripted input: lines "frame key VK down|up", "frame move X Y",
  *                   "frame click X Y [left|right]"
  */
+#include <stdlib.h>
 #include <pthread.h>
 #include <time.h>
 
@@ -114,7 +115,10 @@ int host_platform_init(int argc, char **argv) {
         else if (strncmp(kv, "input=", 6) == 0) load_input(kv + 6);
         else if (strncmp(kv, "audio=", 6) == 0) {
             g_wav = fopen(kv + 6, "wb");
-            if (g_wav) { static const uint8_t blank[44]; fwrite(blank, 1, 44, g_wav); }
+            if (g_wav) {
+                wav_header();          /* a valid, empty file from the start */
+                atexit(wav_header);    /* the final size when the program ends normally */
+            }
         }
         else if (strncmp(kv, "shots=", 6) == 0) {
             const char *p = kv + 6;
@@ -184,6 +188,7 @@ static void wav_header(void) {
     memcpy(h + 28, &byte_rate, 4);
     memcpy(h + 40, &data, 4);
     long pos = ftell(g_wav);
+    if (pos < 44) pos = 44;   /* the samples follow the header */
     fseek(g_wav, 0, SEEK_SET);
     fwrite(h, 1, 44, g_wav);
     fseek(g_wav, pos, SEEK_SET);

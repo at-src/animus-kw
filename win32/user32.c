@@ -266,9 +266,32 @@ WINAPI_FN(CreateWindowExA) {
                           (int32_t)ARG(7), ARG(8), ARG(9), ARG(10), ARG(11)));
 }
 
+/* Focus changes send WM_KILLFOCUS to the window losing it and WM_SETFOCUS to the one
+ * gaining it, each naming the other. */
+static uint32_t set_focus(uint32_t hwnd) {
+    uint32_t old = g_focus;
+    if (old == hwnd) return old;
+    g_focus = hwnd;
+    Window *o = window_get(old), *n = window_get(hwnd);
+    if (o) call_proc(o, WM_KILLFOCUS, hwnd, 0);
+    if (n && g_focus == hwnd) call_proc(n, WM_SETFOCUS, old, 0);
+    return old;
+}
+
+/* When the focus window, or a window it lies inside, is hidden or destroyed, the focus
+ * moves to that window's parent (no focus for a top-level window). */
+static void focus_leaves(Window *w) {
+    for (Window *f = window_get(g_focus); f; f = window_get(f->parent))
+        if (f == w) {
+            set_focus(w->parent);
+            return;
+        }
+}
+
 WINAPI_FN(DestroyWindow) {
     Window *w = window_get(ARG(0));
     if (!w) RET(1, 0);
+    focus_leaves(w);
     call_proc(w, WM_DESTROY, 0, 0);
     call_proc(w, WM_NCDESTROY, 0, 0);
     w->used = 0;
@@ -297,6 +320,7 @@ WINAPI_FN(ShowWindow) {
     if (!w) RET(2, 0);
     int was = w->visible;
     w->visible = ARG(1) != 0;
+    if (was && !w->visible) focus_leaves(w);
     if (w->visible && !was) {
         call_proc(w, WM_SHOWWINDOW, 1, 0);
         call_proc(w, WM_SIZE, 0, (uint32_t)(w->h << 16 | (w->w & 0xffff)));
@@ -333,7 +357,10 @@ WINAPI_FN(SetWindowPos) {
     if (w) {
         set_pos(w, (int32_t)ARG(2), (int32_t)ARG(3), (int32_t)ARG(4), (int32_t)ARG(5), !(flags & 2), !(flags & 1));
         if (flags & 0x40) w->visible = 1;       /* SWP_SHOWWINDOW */
-        if (flags & 0x80) w->visible = 0;       /* SWP_HIDEWINDOW */
+        if ((flags & 0x80) && w->visible) {     /* SWP_HIDEWINDOW */
+            w->visible = 0;
+            focus_leaves(w);
+        }
     }
     RET(7, w != NULL);
 }
@@ -343,7 +370,7 @@ WINAPI_FN(SetForegroundWindow) { g_foreground = ARG(0); RET(1, 1); }
 WINAPI_FN(GetForegroundWindow) { RET(0, g_foreground ? g_foreground : window_main()); }
 WINAPI_FN(SetActiveWindow) { uint32_t o = g_active; g_active = ARG(0); RET(1, o); }
 WINAPI_FN(GetActiveWindow) { RET(0, g_active ? g_active : window_main()); }
-WINAPI_FN(SetFocus) { uint32_t o = g_focus; g_focus = ARG(0); RET(1, o); }
+WINAPI_FN(SetFocus) { RET(1, set_focus(ARG(0))); }
 WINAPI_FN(GetFocus) { RET(0, g_focus); }
 WINAPI_FN(SetCapture) { uint32_t o = g_capture; g_capture = ARG(0); RET(1, o); }
 WINAPI_FN(ReleaseCapture) { g_capture = 0; RET(0, 1); }

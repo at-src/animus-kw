@@ -73,7 +73,7 @@ static uint32_t buf(uint32_t n) { return heap_alloc(n, 1); }
 
 /* ------------------------------------------------------------------ windows and messages */
 
-static int g_creates, g_timers, g_custom, g_keys, g_paints;
+static int g_creates, g_timers, g_custom, g_keys, g_paints, g_setfocus, g_killfocus;
 static uint32_t g_last_key;
 
 static void test_proc(Cpu *c) {
@@ -85,7 +85,29 @@ static void test_proc(Cpu *c) {
     else if (msg == 0x0400) { g_custom++; r = wp * 2; }
     else if (msg == 0x0100) { g_keys++; g_last_key = wp; }
     else if (msg == 0x000f) g_paints++;
+    else if (msg == 0x0007) g_setfocus++;
+    else if (msg == 0x0008) g_killfocus++;
     RET(4, r);
+}
+
+/* Hiding or destroying the focus window gives the focus to its parent. */
+static void test_focus(void) {
+    uint32_t top = call("user32.dll", "CreateWindowExA", 12, 0, str("TestClass"), str("Top"), 0x10000000u,
+                        0, 0, 100, 100, 0, 0, 0x400000, 0);
+    uint32_t child = call("user32.dll", "CreateWindowExA", 12, 0, str("TestClass"), str(""), 0x50000000u,
+                          0, 0, 50, 20, top, 0, 0x400000, 0);
+    CHECK(top && child);
+    call("user32.dll", "SetFocus", 1, child);
+    CHECK(call("user32.dll", "GetFocus", 0) == child);
+    int set = g_setfocus, kill = g_killfocus;
+    call("user32.dll", "ShowWindow", 2, child, 0);
+    CHECK(call("user32.dll", "GetFocus", 0) == top);
+    CHECK(g_killfocus == kill + 1 && g_setfocus == set + 1);
+    call("user32.dll", "ShowWindow", 2, child, 5);
+    call("user32.dll", "SetFocus", 1, child);
+    call("user32.dll", "DestroyWindow", 1, child);
+    CHECK(call("user32.dll", "GetFocus", 0) == top);
+    call("user32.dll", "DestroyWindow", 1, top);
 }
 
 static void test_windows(void) {
@@ -724,6 +746,7 @@ int main(void) {
     t_self = t;
     C = &t->cpu;
     test_windows();
+    test_focus();
     test_gdi();
     test_registry();
     test_ddraw();

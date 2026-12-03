@@ -129,7 +129,7 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
   - [x] 11.4 DirectDraw test program
     - _Requirements: 6.1, 6.2, 6.3, 6.4_
 
-- [ ] 12. Direct3D 8
+- [x] 12. Direct3D 8
   - [x] 12.1 IDirect3D8, device, resources, command stream
     - _Requirements: 7.1_
   - [x] 12.2 Reference rasterizer: depth, texture stages, alpha test and blending, culling, near clipping
@@ -142,7 +142,7 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
     - _Requirements: 7.3_
   - [x] 12.6 Direct3D 8 test program
     - _Requirements: 7.1, 7.3, 7.4_
-  - [ ] 12.7 WebGPU backend for the browser when the frame cost calls for it
+  - [x] 12.7 WebGPU backend for the browser: rasterization, texture stages, pixel shaders, blending, depth and stencil on the GPU, with read-back when the guest reads a render target
     - _Requirements: 7.2_
 
 - [x] 13. Sound and input
@@ -171,7 +171,7 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
 
 - Tasks 1-14 build the general engine and are tested with programs assembled for the tests; no task before 15 needs a game.
 - Tasks 15 and 16 are done by the porting agent (see the agent spec). Every engine change they need is added as a general feature with its own test, under the task it belongs to.
-- Task 12.7 starts only if the 3D game's frame cost in the browser calls for it.
+- Task 12.7 moves the per-pixel work of Direct3D 8 to the GPU in the browser; native and headless builds keep the reference rasterizer.
 
 ## Task Dependency Graph
 

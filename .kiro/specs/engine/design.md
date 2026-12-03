@@ -141,7 +141,7 @@ Surfaces are byte buffers in guest memory, so `Lock` returns a guest pointer. Su
 
 The device keeps the Direct3D state and turns draw calls into transformed, clipped triangles. The reference software rasterizer draws them into the back buffer: depth test, texturing with filtering and wrap/clamp, two texture stages, alpha test and blending, culling and near clipping. It runs the same everywhere, so headless runs and screenshots match the browser. Vertex formats (FVF) are read per vertex. Fixed-function stages run in the rasterizer. Vertex and pixel shaders at version 1.x run in an interpreter over their bytecode, per vertex and per pixel. Textures include DXT1/3/5, decompressed on load. Unimplemented render states and caps are logged by name.
 
-A WebGPU backend that replays the same triangles on the GPU in the browser is planned for when the frame cost calls for it (task 12.7).
+In the browser, a WebGPU backend replays the same triangles on the GPU (task 12.7): vertices are transformed and clipped as before, then rasterized, shaded, blended and depth- and stencil-tested by WebGPU. The reference rasterizer stays the path for native and headless builds and the reference the GPU output is compared against.
 
 ### Component 9: Sound and input (`win32/dsound.c`, `win32/dinput.c`, `host/web/audio-worklet.js`)
 

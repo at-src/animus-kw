@@ -3,12 +3,12 @@
 // copies the back buffer to the GPU canvas. The fragment shader runs the fixed-function
 // texture stages the reference rasterizer (runtime/raster.c) implements.
 
-const CMD = { TARGET: 1, CLEAR: 2, TEXTURE: 3, DRAW: 4, PRESENT: 5, UPLOAD: 6, READBACK: 7 };
+const CMD = { TARGET: 1, CLEAR: 2, TEXTURE: 3, DRAW: 4, PRESENT: 5, UPLOAD: 6, READBACK: 7, PROGRAM: 8 };
 const VERTEX_FLOATS = 32;
 const PIPELINE_WORDS = 16;
 const MAX_TEX = 8;
-const UNIFORM_WORDS = 12 + MAX_TEX * 16;
-const DRAW_WORDS = 8 + PIPELINE_WORDS + MAX_TEX + UNIFORM_WORDS;
+const UNIFORM_WORDS = 12 + MAX_TEX * 16 + 32;   // ... then 8 pixel shader constants
+const DRAW_WORDS = 8 + PIPELINE_WORDS + MAX_TEX + UNIFORM_WORDS + 1;   // ... then the program key
 const UNIFORM_SLOT = 768;              // bytes per draw, a multiple of the 256-byte offset alignment
 const NO_ALPHA = new Set([22, 23, 24]); // X8R8G8B8, R5G6B5, X1R5G5B5: alpha reads as 1
 
@@ -24,6 +24,7 @@ struct U {
   fog: vec4f,
   size: vec2f, pad: vec2f,
   st: array<Stage, 8>,
+  psc: array<vec4f, 8>,
 }
 @group(0) @binding(0) var<uniform> u: U;
 struct VIn {
@@ -179,6 +180,33 @@ function stagesWgsl(n) {
 `;
 }
 
+// The fragment shader for a pixel shader program: its translated `ps` (made by the engine
+// from the shader's bytecode) with all eight textures, then alpha test and fog.
+function programWgsl(ps) {
+  let decl = "";
+  for (let i = 0; i < 8; i++) decl += `@group(1) @binding(${i}) var t${i}: texture_2d<f32>;\n@group(1) @binding(${i + 8}) var s${i}: sampler;\n`;
+  let cases = "";
+  for (let i = 0; i < 7; i++) cases += `    case ${i}: { return textureSampleLevel(t${i}, s${i}, uv, 0.0); }\n`;
+  return COMMON_WGSL + decl + `
+fn tcoord(v: VOut, i: i32) -> vec4f { return vec4f(coords(v, i), 0.0, 1.0); }
+fn tsample(i: i32, uv: vec2f) -> vec4f {
+  switch i {
+${cases}    default: { return textureSampleLevel(t7, s7, uv, 0.0); }
+  }
+}
+` + ps + `
+@fragment fn fs(v: VOut) -> @location(0) vec4f {
+  var c = ps(v);
+  if ((u.flags & 4u) != 0u && !cmp(u.alphafunc, c.w * 255.0, f32(u.alpharef))) { discard; }
+  if ((u.flags & 2u) != 0u) {
+    let f = clamp(v.fog, 0.0, 1.0);
+    c = vec4f(c.xyz * f + u.fog.xyz * (1.0 - f), c.w);
+  }
+  return c;
+}
+`;
+}
+
 // Clears draw one triangle over the scissor rectangle: the colour is the blend constant, the
 // depth comes from a viewport whose depth range is the clear value, the stencil value from
 // the stencil reference.
@@ -234,6 +262,8 @@ class Executor {
     });
     device.lost?.then((info) => console.warn(`webgpu: device lost: ${info.message}`));
     this.stageModules = [];
+    this.programs = new Map();
+    this.programModules = new Map();
     const clear = device.createShaderModule({ code: CLEAR_WGSL });
     const blit = device.createShaderModule({ code: BLIT_WGSL });
     this.modules = { clear, blit };
@@ -321,6 +351,15 @@ class Executor {
     return p;
   }
 
+  programModule(key) {
+    let m = this.programModules.get(key);
+    if (!m) {
+      m = this.device.createShaderModule({ code: programWgsl(this.programs.get(key) || "fn ps(v: VOut) -> vec4f { return v.diffuse; }") });
+      this.programModules.set(key, m);
+    }
+    return m;
+  }
+
   stageModule(n) {
     if (!this.stageModules[n]) this.stageModules[n] = this.device.createShaderModule({ code: stagesWgsl(n) });
     return this.stageModules[n];
@@ -381,9 +420,9 @@ class Executor {
              stencilWriteMask: sen ? swmask & 255 : 0 };
   }
 
-  drawPipeline(p, topology, hasDepth, noAlpha, stages) {
+  drawPipeline(p, topology, hasDepth, noAlpha, stages, program) {
     // The stencil reference is set per draw, so it is not part of the pipeline.
-    const key = `${stages}|${topology}|${hasDepth}|${noAlpha}|${Array.from(p, (v, i) => (i === 12 ? 0 : v)).join(",")}`;
+    const key = `${program ? "p" + program : stages}|${topology}|${hasDepth}|${noAlpha}|${Array.from(p, (v, i) => (i === 12 ? 0 : v)).join(",")}`;
     let pipe = this.pipelines.get(key);
     if (pipe) return pipe;
     const [blend, src, dst, op] = p;
@@ -401,8 +440,9 @@ class Executor {
     const attributes = Array.from({ length: 8 }, (_, i) => ({ shaderLocation: i, offset: 16 * i, format: "float32x4" }));
     pipe = this.device.createRenderPipeline({
       layout: this.drawLayout,
-      vertex: { module: this.stageModule(stages), entryPoint: "vs", buffers: [{ arrayStride: VERTEX_FLOATS * 4, attributes }] },
-      fragment: { module: this.stageModule(stages), entryPoint: "fs", targets: [{ format: "rgba8unorm", blend: blendState, writeMask }] },
+      vertex: { module: program ? this.programModule(program) : this.stageModule(stages), entryPoint: "vs",
+                buffers: [{ arrayStride: VERTEX_FLOATS * 4, attributes }] },
+      fragment: { module: program ? this.programModule(program) : this.stageModule(stages), entryPoint: "fs", targets: [{ format: "rgba8unorm", blend: blendState, writeMask }] },
       primitive,
       depthStencil: this.depthStencil(p, hasDepth),
     });
@@ -444,6 +484,7 @@ class Executor {
       else if (c === CMD.PRESENT) at += 5;
       else if (c === CMD.UPLOAD) at += 5 + words[at + 2] * words[at + 3];
       else if (c === CMD.READBACK) at += 8;
+      else if (c === CMD.PROGRAM) at += 3 + Math.ceil(words[at + 2] / 4);
       else if (c === CMD.DRAW) { draws++; at += DRAW_WORDS; }
       else if (c === CMD.TEXTURE) {
         let p = at + 4;
@@ -530,6 +571,11 @@ class Executor {
         if (pass && passColor === t) endPass();
         this.queue.writeTexture({ texture: t.tex }, rgba, { bytesPerRow: t.w * 4 }, [t.w, t.h]);
         t.fresh = false;
+      } else if (c === CMD.PROGRAM) {
+        const key = words[at + 1], n = words[at + 2];
+        const bytes = new Uint8Array(buffer, ptr + 4 * (at + 3), n).slice();
+        if (!this.programs.has(key)) this.programs.set(key, new TextDecoder().decode(bytes));
+        at += 3 + Math.ceil(n / 4);
       } else if (c === CMD.READBACK) {
         const t = this.target(words[at + 1], words[at + 2], words[at + 3], words[at + 4]);
         const job = { t, format: words[at + 4], dst: words[at + 5], pitch: words[at + 6], flag: words[at + 7] };
@@ -553,7 +599,8 @@ class Executor {
         if (!color || !count) continue;
         beginPass();
         if (!scissor(x0, y0, x1, y1)) continue;
-        pass.setPipeline(this.drawPipeline(p, topology, !!depth, color.noAlpha, Executor.activeStages(words, uAt)));
+        const program = words[uAt + UNIFORM_WORDS];
+        pass.setPipeline(this.drawPipeline(p, topology, !!depth, color.noAlpha, Executor.activeStages(words, uAt), program));
         pass.setBindGroup(0, ugroup, [mySlot * UNIFORM_SLOT]);
         pass.setBindGroup(1, this.textureGroup(words, texAt, uAt));
         pass.setStencilReference(p[12] & 255);

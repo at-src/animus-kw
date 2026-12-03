@@ -876,6 +876,19 @@ static void setup_raster(Device *d) {
         g_psctx.consts = (const float (*)[4])s->psc;
         r->ps = ps_run;
         r->ps_ctx = &g_psctx;
+        if (r_backend() != &r_reference) {
+            Shader *sh = g_pshaders[s->ps >> 16];
+            if (!sh->wgsl_state) {
+                int op = -1;
+                sh->wgsl = ps_to_wgsl(sh, &op);
+                sh->wgsl_state = sh->wgsl ? 1 : 2;
+                if (!sh->wgsl)
+                    log_event("d3d8", "{\"gpu\":\"a pixel shader with instruction %d draws with the fixed-function texture stages\"}", op);
+            }
+            r->ps_wgsl = sh->wgsl;
+            r->ps_key = sh->serial;
+            memcpy(r->ps_c, s->psc, sizeof r->ps_c);
+        }
     }
 }
 

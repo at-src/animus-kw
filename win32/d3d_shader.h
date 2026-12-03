@@ -39,6 +39,9 @@ typedef struct Shader {
     uint8_t has_decl_const[96];
     int unsupported;          /* an opcode the interpreter does not run */
     int unsupported_op;
+    uint32_t serial;          /* unique per parsed shader */
+    char *wgsl;               /* pixel shaders: the WGSL translation, made on first GPU use */
+    int wgsl_state;           /* 0 not tried, 1 translated, 2 not translatable */
 } Shader;
 
 typedef struct VSOut {
@@ -62,5 +65,9 @@ typedef struct PSContext {
     const float (*consts)[4];
 } PSContext;
 int ps_run(void *ctx, const RPixelIn *in, float out[4]);
+
+/* The pixel shader as WGSL (ps_wgsl.c): a malloc'd `fn ps(v: VOut) -> vec4f`, or NULL when it
+ * uses an instruction the translation lacks; then *failed_op names it. */
+char *ps_to_wgsl(const Shader *sh, int *failed_op);
 
 #endif

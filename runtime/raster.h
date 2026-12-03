@@ -64,6 +64,11 @@ typedef struct RState {
     RStage stage[R_MAX_TEX];
     RPixelShader ps;
     void *ps_ctx;
+    /* The same pixel shader for a GPU backend: its WGSL (NULL when it has none), a key that
+     * names it, and its constants. */
+    const char *ps_wgsl;
+    uint32_t ps_key;
+    float ps_c[8][4];
 } RState;
 
 typedef struct RTarget {

@@ -284,8 +284,46 @@ static void scene_rtt(uint32_t dev) {
     method(tex, 2, 0);
 }
 
+/* 9: a ps.1.1 pixel shader: tex t0; mul r0, t0, v0; mad_sat r0, r0, c0, c2 (c2 defined in the
+ * shader, c0 set by the program); cnd r0, r0.a, r0, c2. */
+static void scene_pixelshader(uint32_t dev) {
+    reset(dev);
+    uint32_t tex = make_texture(dev, 4, 4, holes);
+    method(dev, SETTEXTURE, 2, 0, tex);
+    float c2[4] = { 0.25f, 0.5f, 0.75f, 0.25f };
+    uint32_t c2w[4];
+    memcpy(c2w, c2, sizeof c2w);
+    const uint32_t code[] = {
+        0xffff0101u,                                                  /* ps.1.1 */
+        0x00000051u, 0xa00f0002u, c2w[0], c2w[1], c2w[2], c2w[3],     /* def c2 */
+        0x00000042u, 0xb00f0000u,                                     /* tex t0 */
+        0x00000005u, 0x800f0000u, 0xb0e40000u, 0x90e40000u,           /* mul r0, t0, v0 */
+        0x00000004u, 0x801f0000u, 0x80e40000u, 0xa0e40000u, 0xa0e40002u, /* mad_sat r0, r0, c0, c2 */
+        0x00000050u, 0x800f0000u, 0x80ff0000u, 0x80e40000u, 0xa0e40002u, /* cnd r0, r0.a, r0, c2 */
+        0x0000ffffu,
+    };
+    uint32_t tokens = buf(sizeof code), handle = buf(4);
+    memcpy(HP(tokens), code, sizeof code);
+    check(method(dev, 87, 2, tokens, handle), "CreatePixelShader");
+    float c0[4] = { 0.9f, 0.6f, 1.2f, 0.3f };
+    uint32_t pc = buf(16);
+    memcpy(HP(pc), c0, 16);
+    check(method(dev, 91, 3, 0, pc, 1), "SetPixelShaderConstant");
+    check(method(dev, 88, 1, R32(handle)), "SetPixelShader");
+    struct { float x, y, z, rhw; uint32_t c; float u, v; } q[6] = {
+        { 0, 0, .5f, 1, 0xffffffffu, 0, 0 }, { W, 0, .5f, 1, 0xff40ff40u, 2, 0 }, { 0, H, .5f, 1, 0xffff8040u, 0, 2 },
+        { W, 0, .5f, 1, 0xff40ff40u, 2, 0 }, { W, H, .5f, 1, 0xff4040ffu, 2, 2 }, { 0, H, .5f, 1, 0xffff8040u, 0, 2 } };
+    uint32_t p = buf(sizeof q);
+    memcpy(HP(p), q, sizeof q);
+    method(dev, SETVS, 1, 0x4 | 0x40 | 0x100);
+    check(method(dev, DRAWUP, 4, 4, 2, p, 28), "DrawPrimitiveUP");
+    present(dev);
+    method(dev, 88, 1, 0);
+    method(dev, SETTEXTURE, 2, 0, 0);
+}
+
 static void (*const k_scenes[])(uint32_t) = { scene_triangle, scene_textured, scene_blend, scene_alphatest,
-                                              scene_depth, scene_stencil, scene_lock, scene_rtt };
+                                              scene_depth, scene_stencil, scene_lock, scene_rtt, scene_pixelshader };
 #define NSCENES (int)(sizeof k_scenes / sizeof k_scenes[0])
 
 int main(void) {

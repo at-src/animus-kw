@@ -53,6 +53,8 @@ Shader *shader_parse(const uint32_t *t, int max, int pixel) {
     if (!t || max < 2) return NULL;
     uint32_t ver = t[0];
     Shader *s = calloc(1, sizeof *s);
+    static uint32_t serial;
+    s->serial = ++serial;
     s->pixel = pixel;
     s->major = (int)((ver >> 8) & 0xff);
     s->minor = (int)(ver & 0xff);
@@ -96,6 +98,7 @@ Shader *shader_parse(const uint32_t *t, int max, int pixel) {
 
 void shader_free(Shader *s) {
     if (!s) return;
+    free(s->wgsl);
     free(s->code);
     free(s);
 }

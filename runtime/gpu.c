@@ -56,7 +56,12 @@ static int g_open_topology;
 static RState g_open_state;
 static uint32_t g_open_gen[R_MAX_TEX];
 
-static int g_ps_logged;
+/* Pixel shader programs already sent, by key. */
+#define MAX_PROGRAMS 512
+static uint32_t g_programs[MAX_PROGRAMS];
+static int g_nprograms;
+
+static int uses_program(const RState *s) { return s->ps && s->ps_wgsl; }
 
 /* Textures already sent: decoded texture address -> generation. */
 #define TEX_SLOTS 4096
@@ -206,17 +211,33 @@ static int active_stages(const RState *s) {
     return n;
 }
 
+/* The stages whose textures a draw reads: all of them for a pixel shader. */
+static int texture_stages(const RState *s) { return uses_program(s) ? R_MAX_TEX : active_stages(s); }
+
+static void send_program(uint32_t key, const char *wgsl) {
+    for (int i = 0; i < g_nprograms; i++)
+        if (g_programs[i] == key) return;
+    uint32_t n = (uint32_t)strlen(wgsl), words = (n + 3) / 4;
+    if (!reserve(3 + words)) return;
+    g_open = 0;
+    put(GPU_PROGRAM);
+    put(key);
+    put(n);
+    memset(g_cmd + g_ncmd, 0, (size_t)words * 4);
+    memcpy(g_cmd + g_ncmd, wgsl, n);
+    g_ncmd += words;
+    if (g_nprograms == MAX_PROGRAMS) g_nprograms = 0;   /* the executor keeps what it has */
+    g_programs[g_nprograms++] = key;
+}
+
 /* ------------------------------------------------------------------ draws */
 
 static void begin_draw(const RTarget *t, const RState *s, int topology) {
-    int n = active_stages(s);
-    for (int i = 0; i < n; i++)
+    int n = active_stages(s), ntex = texture_stages(s), prog = uses_program(s);
+    for (int i = 0; i < ntex; i++)
         if (texture_usable(s->stage[i].texture)) upload(s->stage[i].texture);
-    if (!reserve(8 + GPU_PIPELINE_WORDS + R_MAX_TEX + GPU_UNIFORM_WORDS)) return;
-    if (s->ps && !g_ps_logged) {
-        g_ps_logged = 1;
-        log_event("d3d8", "{\"gpu\":\"a draw with a pixel shader uses the fixed-function texture stages\"}");
-    }
+    if (prog) send_program(s->ps_key, s->ps_wgsl);
+    if (!reserve(8 + GPU_PIPELINE_WORDS + R_MAX_TEX + GPU_UNIFORM_WORDS + 1)) return;
     g_open_at = g_ncmd;
     put(GPU_DRAW);
     put((uint32_t)topology);
@@ -241,7 +262,7 @@ static void begin_draw(const RTarget *t, const RState *s, int topology) {
     put(s->stencil_ref); put(s->stencil_mask); put(s->stencil_writemask); put(s->color_write_mask);
     /* textures */
     for (int i = 0; i < R_MAX_TEX; i++) {
-        const RTexture *tx = i < n ? s->stage[i].texture : NULL;
+        const RTexture *tx = i < ntex ? s->stage[i].texture : NULL;
         put(texture_usable(tx) ? (uint32_t)(uintptr_t)tx : 0);
         g_open_gen[i] = texture_usable(tx) ? tx->generation : 0;
     }
@@ -265,8 +286,11 @@ static void begin_draw(const RTarget *t, const RState *s, int topology) {
         put((uint32_t)(st->texcoord & 7));
         put((uint32_t)st->address_u); put((uint32_t)st->address_v);
         put((uint32_t)st->mag); put((uint32_t)st->min); put((uint32_t)st->mip);
-        put(!stop && texture_usable(st->texture) ? 1u : 0u);
+        put((!stop || prog) && texture_usable(st->texture) ? 1u : 0u);
     }
+    for (int i = 0; i < 8; i++)
+        for (int k = 0; k < 4; k++) put(fbits(s->ps_c[i][k]));
+    put(prog ? s->ps_key : 0);
     g_open = 1;
     g_open_topology = topology;
     g_open_state = *s;
@@ -274,7 +298,7 @@ static void begin_draw(const RTarget *t, const RState *s, int topology) {
 
 static int same_draw(const RState *s, int topology) {
     if (!g_open || g_open_topology != topology || memcmp(&g_open_state, s, sizeof *s) != 0) return 0;
-    int n = active_stages(s);
+    int n = texture_stages(s);
     for (int i = 0; i < n; i++) {
         const RTexture *tx = s->stage[i].texture;
         if ((texture_usable(tx) ? tx->generation : 0) != g_open_gen[i]) return 0;

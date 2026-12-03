@@ -509,6 +509,34 @@ static void test_mapping(void) {
     CHECK(v != 0 && memcmp(HP(v), "mapped bytes", 12) == 0);
 }
 
+/* Old file calls, MulDiv, and the offline network and DirectPlay answers. */
+static void test_legacy(void) {
+    CHECK(call("kernel32.dll", "MulDiv", 3, 7, 3, 2) == 11);                  /* 10.5 rounds up */
+    CHECK(call("kernel32.dll", "MulDiv", 3, (uint32_t)-7, 3, 2) == (uint32_t)-11);
+    CHECK(call("kernel32.dll", "MulDiv", 3, 1, 1, 0) == 0xffffffffu);
+    CHECK(call("kernel32.dll", "MulDiv", 3, 0x40000000u, 8, 2) == 0xffffffffu);   /* overflow */
+    FILE *f = fopen("old.bin", "wb");
+    fwrite("0123456789", 1, 10, f);
+    fclose(f);
+    uint32_t h = call("kernel32.dll", "_lopen", 2, str("C:\\Game\\old.bin"), 0);
+    CHECK(h != 0xffffffffu);
+    CHECK(call("kernel32.dll", "_llseek", 3, h, 4, 0) == 4);
+    uint32_t buf = str("xxxxxxxx");
+    CHECK(call("kernel32.dll", "_lread", 3, h, buf, 3) == 3 && memcmp(HP(buf), "456", 3) == 0);
+    CHECK(call("kernel32.dll", "_llseek", 3, h, 0, 2) == 10);
+    CHECK(call("kernel32.dll", "_lclose", 1, h) == 0);
+    uint32_t of = str("..........................................................................................................................................");
+    CHECK(call("kernel32.dll", "OpenFile", 3, str("C:\\Game\\old.bin"), of, 0x4000) == 1);
+    CHECK(R8(of) == 136 && R16(of + 2) == 0);
+    CHECK(call("kernel32.dll", "OpenFile", 3, str("C:\\Game\\none.bin"), of, 0x4000) == 0xffffffffu);
+    CHECK(R16(of + 2) == 2);
+    uint32_t pp = str("....");
+    CHECK(call("dplayx.dll", "DirectPlayCreate", 3, 0, pp, 0) == 0x8877010Eu && R32(pp) == 0);
+    uint32_t he = call("wsock32.dll", "gethostbyname", 1, str("localhost"));
+    CHECK(he != 0 && R16(he + 8) == 2 && R8(R32(R32(he + 12))) == 127);
+    CHECK(call("wsock32.dll", "gethostbyname", 1, str("example.invalid")) == 0);
+}
+
 int main(void) {
     if (memory_init() != 0) return 2;
     register_all_imports();
@@ -524,6 +552,7 @@ int main(void) {
     test_d3d8();
     test_paths();
     test_mapping();
+    test_legacy();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

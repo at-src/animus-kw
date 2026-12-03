@@ -933,6 +933,7 @@ WINAPI_FN(GetFileType) {
     RET(1, w->kind == HK_STD ? 2u : 1u);   /* FILE_TYPE_CHAR / FILE_TYPE_DISK */
 }
 
+#define GENERIC_READ 0x80000000u
 #define GENERIC_WRITE 0x40000000u
 #define CREATE_NEW 1
 #define CREATE_ALWAYS 2
@@ -1055,6 +1056,155 @@ WINAPI_FN(GetFileSize) {
     if (ARG(1)) W32(ARG(1), 0);
     RET(2, (uint32_t)end);
 }
+
+/* ------------------------------------------------------------------ 16-bit-era file calls
+ *
+ * The _l* functions and OpenFile take and return HFILE values, which are the same handles
+ * CreateFile returns. HFILE_ERROR is -1. */
+
+#define HFILE_ERROR 0xffffffffu
+#define OF_READWRITE 2u
+#define OF_WRITE 1u
+#define OF_DELETE 0x200u
+#define OF_CREATE 0x1000u
+#define OF_EXIST 0x4000u
+
+static void close_file_handle(uint32_t h) {
+    WinHandle *w = handle_get(h, HK_FILE);
+    if (!w) return;
+    FileObj *fo = w->obj;
+    if (fo && fo->f) fclose(fo->f);
+    free(fo);
+    handle_close(h);
+}
+
+static uint32_t lopen_access(uint32_t mode) {
+    return (mode & 3u) == OF_WRITE ? GENERIC_WRITE
+         : (mode & 3u) == OF_READWRITE ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ;
+}
+
+WINAPI_FN(_lopen) {
+    uint32_t h = open_file(c, GSTR(ARG(0)), lopen_access(ARG(1)), OPEN_EXISTING);
+    RET(2, h == INVALID_HANDLE ? HFILE_ERROR : h);
+}
+
+WINAPI_FN(_lcreat) {
+    uint32_t h = open_file(c, GSTR(ARG(0)), GENERIC_READ | GENERIC_WRITE, CREATE_ALWAYS);
+    RET(2, h == INVALID_HANDLE ? HFILE_ERROR : h);
+}
+
+WINAPI_FN(_lread) {
+    FileObj *fo = file_of(ARG(0));
+    if (!fo) RET(3, HFILE_ERROR);
+    RET(3, (uint32_t)fread(HP(ARG(1)), 1, ARG(2), fo->f));
+}
+
+WINAPI_FN(_hread) {
+    FileObj *fo = file_of(ARG(0));
+    if (!fo) RET(3, HFILE_ERROR);
+    RET(3, (uint32_t)fread(HP(ARG(1)), 1, ARG(2), fo->f));
+}
+
+WINAPI_FN(_lwrite) {
+    FileObj *fo = file_of(ARG(0));
+    if (!fo) RET(3, HFILE_ERROR);
+    RET(3, (uint32_t)fwrite(HP(ARG(1)), 1, ARG(2), fo->f));
+}
+
+WINAPI_FN(_llseek) {
+    FileObj *fo = file_of(ARG(0));
+    if (!fo) RET(3, HFILE_ERROR);
+    int whence = ARG(2) == 0 ? SEEK_SET : ARG(2) == 1 ? SEEK_CUR : SEEK_END;
+    if (fseek(fo->f, (long)(int32_t)ARG(1), whence) != 0) RET(3, HFILE_ERROR);
+    RET(3, (uint32_t)ftell(fo->f));
+}
+
+WINAPI_FN(_lclose) {
+    if (!handle_get(ARG(0), HK_FILE)) RET(1, HFILE_ERROR);
+    close_file_handle(ARG(0));
+    RET(1, 0);
+}
+
+/* OpenFile fills an OFSTRUCT: cBytes, fFixedDisk, nErrCode, two reserved words, then the
+ * full path (128 bytes). */
+WINAPI_FN(OpenFile) {
+    const char *name = GSTR(ARG(0));
+    uint32_t of = ARG(1), style = ARG(2);
+    if (of) {
+        W8(of, 136);
+        W8(of + 1, 1);
+        W16(of + 2, 0);
+        snprintf((char *)HP(of + 8), 128, "%s", name);
+    }
+    if (style & OF_DELETE) {
+        char host[1024];
+        path_map(name, host, sizeof host, 1);
+        if (remove(host) != 0) {
+            if (of) W16(of + 2, ERROR_FILE_NOT_FOUND);
+            RET(3, HFILE_ERROR);
+        }
+        RET(3, 1);
+    }
+    uint32_t h = open_file(c, name, (style & OF_CREATE) ? GENERIC_READ | GENERIC_WRITE : lopen_access(style),
+                           (style & OF_CREATE) ? CREATE_ALWAYS : OPEN_EXISTING);
+    if (h == INVALID_HANDLE) {
+        if (of) W16(of + 2, ERROR_FILE_NOT_FOUND);
+        RET(3, HFILE_ERROR);
+    }
+    if (style & OF_EXIST) {
+        close_file_handle(h);
+        RET(3, 1);
+    }
+    RET(3, h);
+}
+
+/* MulDiv rounds the quotient of the 64-bit product to the nearest integer, halves away from
+ * zero; a zero divisor or a result that does not fit gives -1. */
+WINAPI_FN(MulDiv) {
+    int64_t a = (int32_t)ARG(0), b = (int32_t)ARG(1), d = (int32_t)ARG(2);
+    if (d == 0) RET(3, 0xffffffffu);
+    int64_t p = a * b;
+    int neg = (p < 0) != (d < 0);
+    int64_t ap = p < 0 ? -p : p, ad = d < 0 ? -d : d;
+    int64_t q = (ap + ad / 2) / ad;
+    q = neg ? -q : q;
+    if (q > INT32_MAX || q < INT32_MIN) RET(3, 0xffffffffu);
+    RET(3, (uint32_t)(int32_t)q);
+}
+
+/* Names <path>\<prefix><hex>.TMP. With uUnique 0 it picks a number whose file does not exist
+ * yet and creates the file, as Windows does. */
+WINAPI_FN(GetTempFileNameA) {
+    const char *dir = GSTR(ARG(0)), *prefix = ARG(1) ? GSTR(ARG(1)) : "";
+    uint32_t unique = ARG(2) & 0xffffu, out = ARG(3);
+    static uint32_t next = 1;
+    char name[300], host[1024];
+    if (unique) {
+        snprintf(name, sizeof name, "%s\\%.3s%X.TMP", dir, prefix, unique);
+    } else {
+        for (int tries = 0; tries < 0xffff; tries++) {
+            unique = next++ & 0xffffu;
+            if (!unique) continue;
+            snprintf(name, sizeof name, "%s\\%.3s%X.TMP", dir, prefix, unique);
+            if (!path_map(name, host, sizeof host, 0)) break;
+        }
+        path_map(name, host, sizeof host, 1);
+        FILE *f = fopen(host, "wb");
+        if (f) fclose(f);
+    }
+    snprintf((char *)HP(out), 260, "%s", name);
+    RET(4, unique);
+}
+
+/* Starting another program is not supported: report that the file was not found. */
+WINAPI_FN(WinExec) {
+    log_event("win-exec", "{\"command\":\"%s\"}", jesc(GSTR(ARG(0))));
+    RET(2, ERROR_FILE_NOT_FOUND);
+}
+
+/* All guest memory is resident, so locking always succeeds. */
+WINAPI_FN(VirtualLock) { RET(2, 1); }
+WINAPI_FN(VirtualUnlock) { RET(2, 1); }
 
 WINAPI_FN(FlushFileBuffers) {
     FileObj *fo = file_of(ARG(0));
@@ -1940,6 +2090,9 @@ TABLE(kernel32_imports,
     IMPORT(K32, GetPrivateProfileStringA), IMPORT(K32, GetPrivateProfileIntA), IMPORT(K32, GetProfileStringA),
     IMPORT(K32, GetProfileIntA), IMPORT(K32, WritePrivateProfileStringA),
     IMPORT(K32, RaiseException), IMPORT(K32, RtlUnwind),
+    IMPORT(K32, _lopen), IMPORT(K32, _lcreat), IMPORT(K32, _lread), IMPORT(K32, _hread), IMPORT(K32, _lwrite),
+    IMPORT(K32, _llseek), IMPORT(K32, _lclose), IMPORT(K32, OpenFile), IMPORT(K32, MulDiv), IMPORT(K32, GetTempFileNameA),
+    IMPORT(K32, WinExec), IMPORT(K32, VirtualLock), IMPORT(K32, VirtualUnlock),
     IMPORT(K32, GetConsoleMode), IMPORT(K32, SetConsoleMode), IMPORT(K32, SetConsoleCtrlHandler),
     IMPORT(K32, GetConsoleCP), IMPORT(K32, GetConsoleOutputCP), IMPORT(K32, WriteConsoleA),
 )

@@ -82,7 +82,7 @@ static const char *ordinal_name(const char *dll, uint32_t ord) {
         {"wsock32.dll", 1, "accept"}, {"wsock32.dll", 2, "bind"}, {"wsock32.dll", 3, "closesocket"},
         {"wsock32.dll", 4, "connect"}, {"wsock32.dll", 9, "htons"}, {"wsock32.dll", 11, "inet_addr"},
         {"wsock32.dll", 13, "listen"}, {"wsock32.dll", 16, "recv"}, {"wsock32.dll", 19, "send"},
-        {"wsock32.dll", 23, "socket"}, {"wsock32.dll", 51, "gethostbyname"}, {"wsock32.dll", 57, "gethostname"},
+        {"wsock32.dll", 23, "socket"}, {"wsock32.dll", 51, "gethostbyaddr"}, {"wsock32.dll", 52, "gethostbyname"}, {"wsock32.dll", 57, "gethostname"},
         {"wsock32.dll", 111, "WSAGetLastError"}, {"wsock32.dll", 115, "WSAStartup"}, {"wsock32.dll", 116, "WSACleanup"},
     };
     for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)

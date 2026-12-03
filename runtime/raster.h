@@ -16,11 +16,13 @@ typedef struct RVertex {
     float fog;
 } RVertex;
 
-/* A texture decoded to 32-bit ARGB, all mip levels. */
+/* A texture decoded to 32-bit ARGB, all mip levels. `generation` changes with every decode
+ * and is unique across textures, so a backend that keeps its own copy knows when to refresh it. */
 typedef struct RTexture {
     int w, h, levels;
     uint32_t *level[16];
     int lw[16], lh[16];
+    uint32_t generation;
 } RTexture;
 
 typedef struct RStage {
@@ -73,11 +75,37 @@ typedef struct RTarget {
     int vx, vy, vw, vh;        /* viewport for scissoring */
 } RTarget;
 
+/* Drawing goes through the current backend: the reference rasterizer below by default, or
+ * one a host installs (the browser host's GPU recorder). */
 void r_triangle(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b, const RVertex *c);
 void r_line(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b);
 void r_point(const RTarget *t, const RState *s, const RVertex *a);
 void r_clear(const RTarget *t, int has_rect, int l, int tp, int r, int b, int color, uint32_t argb, int depth, float z,
              int stencil, uint8_t sval);
+/* The frame in `t` is finished and about to be shown. The reference rasterizer has nothing to do. */
+void r_present(const RTarget *t);
+
+typedef struct RBackend {
+    void (*triangle)(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b, const RVertex *c);
+    void (*line)(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b);
+    void (*point)(const RTarget *t, const RState *s, const RVertex *a);
+    void (*clear)(const RTarget *t, int has_rect, int l, int tp, int r, int b, int color, uint32_t argb, int depth, float z,
+                  int stencil, uint8_t sval);
+    void (*present)(const RTarget *t);
+} RBackend;
+
+/* Installs a backend; NULL restores the reference rasterizer. */
+void r_set_backend(const RBackend *b);
+const RBackend *r_backend(void);
+
+/* The reference rasterizer itself, for backends and tests. */
+extern const RBackend r_reference;
+
+/* Twice the signed screen area of a triangle, or 0 when it is degenerate or culled by
+ * `s->cull`; every backend culls by this rule. */
+float r_triangle_area(const RState *s, const RVertex *a, const RVertex *b, const RVertex *c);
+/* The texture level of detail the reference rasterizer uses for the whole triangle. */
+float r_triangle_lod(const RState *s, const RVertex *a, const RVertex *b, const RVertex *c, float area);
 
 /* Texture sampling used by the fixed-function stages and pixel shaders. */
 void r_sample(const RStage *st, float u, float v, float lod, float out[4]);

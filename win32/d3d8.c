@@ -1,5 +1,5 @@
-/* Direct3D 8: IDirect3D8, IDirect3DDevice8 and its resources, drawn by the reference
- * rasterizer (runtime/raster.c). Vertices go through the fixed-function pipeline (FVF,
+/* Direct3D 8: IDirect3D8, IDirect3DDevice8 and its resources, drawn through the rasterizer
+ * backend (runtime/raster.c: the reference rasterizer unless the host installs another). Vertices go through the fixed-function pipeline (FVF,
  * transforms, lighting, texture coordinates, fog) or a vertex shader; pixels through the
  * texture stages or a pixel shader. */
 #include <math.h>
@@ -201,6 +201,8 @@ static uint32_t texel_argb(uint32_t fmt, uint32_t a, const uint32_t *pal) {
     }
 }
 
+static uint32_t g_texture_generation;
+
 static void decode_texture(Device *d, Res *t) {
     if (!t->dirty && t->decoded.levels && t->palette == d->current_palette) return;
     for (int l = 0; l < t->levels; l++) {
@@ -236,6 +238,7 @@ static void decode_texture(Device *d, Res *t) {
     t->decoded.levels = t->levels;
     t->decoded.w = t->decoded.lw[0];
     t->decoded.h = t->decoded.lh[0];
+    t->decoded.generation = ++g_texture_generation;
     t->dirty = 0;
     t->palette = d->current_palette;
 }
@@ -1054,6 +1057,14 @@ static void d_Present(Cpu *c) {
     if (!d) RET(5, D3DERR_INVALIDCALL);
     Surface s;
     memset(&s, 0, sizeof s);
+    RTarget back;
+    memset(&back, 0, sizeof back);
+    back.color_addr = d->back->surf.mem;
+    back.w = back.vw = (int)d->back->surf.w;
+    back.h = back.vh = (int)d->back->surf.h;
+    back.pitch = (int)d->back->surf.pitch;
+    back.format = (int)d->back->surf.format;
+    r_present(&back);
     s.addr = d->back->surf.mem;
     s.w = (int)d->back->surf.w;
     s.h = (int)d->back->surf.h;

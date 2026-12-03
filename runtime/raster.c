@@ -320,13 +320,35 @@ static float edge(float ax, float ay, float bx, float by, float px, float py) {
     return (bx - ax) * (py - ay) - (by - ay) * (px - ax);
 }
 
-void r_triangle(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b, const RVertex *c) {
+static void ref_line(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b);
+
+/* Twice the signed screen area of a triangle, or 0 when it is degenerate or culled. Screen y
+ * grows downwards: a positive area is clockwise on screen. */
+float r_triangle_area(const RState *s, const RVertex *a, const RVertex *b, const RVertex *c) {
     float area = edge(a->x, a->y, b->x, b->y, c->x, c->y);
-    if (area == 0 || area != area) return;
-    /* Screen y grows downwards: a positive area is clockwise on screen. */
-    if (s->cull == 2 && area > 0) return;
-    if (s->cull == 3 && area < 0) return;
-    if (s->fill_wireframe) { r_line(t, s, a, b); r_line(t, s, b, c); r_line(t, s, c, a); return; }
+    if (area == 0 || area != area) return 0;
+    if (s->cull == 2 && area > 0) return 0;
+    if (s->cull == 3 && area < 0) return 0;
+    return area;
+}
+
+/* Texture level of detail for a triangle: rough, from the texture-space area of stage 0's
+ * coordinates against the screen area. */
+float r_triangle_lod(const RState *s, const RVertex *a, const RVertex *b, const RVertex *c, float area) {
+    const RStage *st0 = &s->stage[0];
+    if (!st0->texture || !st0->mip) return 0;
+    if (area < 0) area = -area;
+    int tc = st0->texcoord & 7;
+    float du1 = (b->tex[tc][0] - a->tex[tc][0]) * st0->texture->w, dv1 = (b->tex[tc][1] - a->tex[tc][1]) * st0->texture->h;
+    float du2 = (c->tex[tc][0] - a->tex[tc][0]) * st0->texture->w, dv2 = (c->tex[tc][1] - a->tex[tc][1]) * st0->texture->h;
+    float tarea = fabsf(du1 * dv2 - du2 * dv1);
+    return tarea > area ? 0.5f * log2f(tarea / area) : 0;
+}
+
+static void ref_triangle(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b, const RVertex *c) {
+    float area = r_triangle_area(s, a, b, c);
+    if (area == 0) return;
+    if (s->fill_wireframe) { ref_line(t, s, a, b); ref_line(t, s, b, c); ref_line(t, s, c, a); return; }
     if (area < 0) { const RVertex *tmp = b; b = c; c = tmp; area = -area; }
     int x0 = t->vx, y0 = t->vy, x1 = t->vx + t->vw, y1 = t->vy + t->vh;
     if (x0 < 0) x0 = 0;
@@ -346,16 +368,7 @@ void r_triangle(const RTarget *t, const RState *s, const RVertex *a, const RVert
     float bias0 = ((c->y == b->y && c->x < b->x) || c->y > b->y) ? 0 : -1e-7f;
     float bias1 = ((a->y == c->y && a->x < c->x) || a->y > c->y) ? 0 : -1e-7f;
     float bias2 = ((b->y == a->y && b->x < a->x) || b->y > a->y) ? 0 : -1e-7f;
-    /* texture level of detail: rough, from the texture-space area of the triangle */
-    float lod = 0;
-    const RStage *st0 = &s->stage[0];
-    if (st0->texture && st0->mip) {
-        int tc = st0->texcoord & 7;
-        float du1 = (b->tex[tc][0] - a->tex[tc][0]) * st0->texture->w, dv1 = (b->tex[tc][1] - a->tex[tc][1]) * st0->texture->h;
-        float du2 = (c->tex[tc][0] - a->tex[tc][0]) * st0->texture->w, dv2 = (c->tex[tc][1] - a->tex[tc][1]) * st0->texture->h;
-        float tarea = fabsf(du1 * dv2 - du2 * dv1);
-        if (tarea > area) lod = 0.5f * log2f(tarea / area);
-    }
+    float lod = r_triangle_lod(s, a, b, c, area);
     int ntex = R_MAX_TEX;
     float diffuse[4], specular[4], tex[R_MAX_TEX][4];
     for (int y = by0; y < by1; y++) {
@@ -385,7 +398,7 @@ void r_triangle(const RTarget *t, const RState *s, const RVertex *a, const RVert
     }
 }
 
-void r_line(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b) {
+static void ref_line(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b) {
     float dx = b->x - a->x, dy = b->y - a->y;
     int n = (int)fmaxf(fabsf(dx), fabsf(dy));
     if (n <= 0) n = 1;
@@ -405,13 +418,13 @@ void r_line(const RTarget *t, const RState *s, const RVertex *a, const RVertex *
     }
 }
 
-void r_point(const RTarget *t, const RState *s, const RVertex *a) {
+static void ref_point(const RTarget *t, const RState *s, const RVertex *a) {
     int x = (int)a->x, y = (int)a->y;
     if (x < 0 || y < 0 || x >= t->w || y >= t->h) return;
     shade_pixel(t, s, x, y, a->z, a->diffuse, a->specular, (const float (*)[4])a->tex, 0, a->fog);
 }
 
-void r_clear(const RTarget *t, int has_rect, int l, int tp, int r, int b, int color, uint32_t argb, int depth, float z,
+static void ref_clear(const RTarget *t, int has_rect, int l, int tp, int r, int b, int color, uint32_t argb, int depth, float z,
              int stencil, uint8_t sval) {
     int x0 = t->vx, y0 = t->vy, x1 = t->vx + t->vw, y1 = t->vy + t->vh;
     if (has_rect) { if (l > x0) x0 = l; if (tp > y0) y0 = tp; if (r < x1) x1 = r; if (b < y1) y1 = b; }
@@ -430,3 +443,22 @@ void r_clear(const RTarget *t, int has_rect, int l, int tp, int r, int b, int co
         if (stencil && t->stencil) memset(t->stencil + y * t->w + x0, sval, (size_t)(x1 - x0));
     }
 }
+
+/* ------------------------------------------------------------------ backends */
+
+const RBackend r_reference = { ref_triangle, ref_line, ref_point, ref_clear, NULL };
+static const RBackend *g_backend = &r_reference;
+
+void r_set_backend(const RBackend *b) { g_backend = b ? b : &r_reference; }
+const RBackend *r_backend(void) { return g_backend; }
+
+void r_triangle(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b, const RVertex *c) {
+    g_backend->triangle(t, s, a, b, c);
+}
+void r_line(const RTarget *t, const RState *s, const RVertex *a, const RVertex *b) { g_backend->line(t, s, a, b); }
+void r_point(const RTarget *t, const RState *s, const RVertex *a) { g_backend->point(t, s, a); }
+void r_clear(const RTarget *t, int has_rect, int l, int tp, int r, int b, int color, uint32_t argb, int depth, float z,
+             int stencil, uint8_t sval) {
+    g_backend->clear(t, has_rect, l, tp, r, b, color, argb, depth, z, stencil, sval);
+}
+void r_present(const RTarget *t) { if (g_backend->present) g_backend->present(t); }

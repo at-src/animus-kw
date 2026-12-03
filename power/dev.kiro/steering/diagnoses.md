@@ -63,6 +63,13 @@ profile's `[registry]` table), or a message box with the reason.
 The game is waiting. Typical causes: an event that is never signalled, a thread that never
 starts, a message the window procedure waits for, a timer. The log shows the last calls.
 
+## Tracing host calls
+
+When a diagnosis does not show what led to a stop (a message box, an early exit), run the build
+directly with `ANIMUS_TRACE_CALLS=N` in the environment. The first N host calls are written to
+stderr with their guest return address and first four arguments; the calls just before the
+stop name the check that failed.
+
 ## After every fix
 
 - `animus check <id>` must pass: no engine test and no earlier goal may break.

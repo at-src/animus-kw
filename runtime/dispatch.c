@@ -93,10 +93,28 @@ static _Thread_local int t_seh_active;
 void seh_active_enter(void) { t_seh_active++; }
 void seh_active_leave(void) { t_seh_active--; }
 
+/* ANIMUS_TRACE_CALLS=N in the environment writes the first N host calls to stderr, one
+ * line each: the host function, the guest return address and the first four arguments. */
+static long g_trace_left = -1;
+
+static void call_host(Cpu *c, uint32_t target, uint32_t ret) {
+    if (g_trace_left < 0) {
+        const char *e = getenv("ANIMUS_TRACE_CALLS");
+        g_trace_left = e ? atol(e) : 0;
+    }
+    if (g_trace_left > 0) {
+        g_trace_left--;
+        const char *name = g_thunk_names[(target - THUNK_BASE) / 4u];
+        fprintf(stderr, "call %s from 0x%08x (%08x %08x %08x %08x)\n", name ? name : "?", ret,
+                R32(c->esp + 4), R32(c->esp + 8), R32(c->esp + 12), R32(c->esp + 16));
+    }
+    g_current_thunk = target;
+    g_thunk_fns[(target - THUNK_BASE) / 4u](c);
+}
+
 void call_indirect(Cpu *c, uint32_t target) {
     if (is_thunk(target)) {
-        g_current_thunk = target;
-        g_thunk_fns[(target - THUNK_BASE) / 4u](c);
+        call_host(c, target, R32(c->esp));
         return;
     }
     GuestFn fn = dispatch_lookup(target);
@@ -111,8 +129,7 @@ void call_indirect(Cpu *c, uint32_t target) {
 
 void jump_indirect(Cpu *c, uint32_t target, uint32_t from) {
     if (is_thunk(target)) {
-        g_current_thunk = target;
-        g_thunk_fns[(target - THUNK_BASE) / 4u](c);
+        call_host(c, target, R32(c->esp));
         return;
     }
     GuestFn fn = dispatch_lookup(target);

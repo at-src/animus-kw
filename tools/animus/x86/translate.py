@@ -170,6 +170,7 @@ class FunctionTranslator:
 
     # ------------------------------------------------------------ obfuscated calls
 
+    PUSH_JMP_GAP = 16   # matches the analyser: how far past the jmp R may lie
     @staticmethod
     def _imm_push(ins) -> int | None:
         if ins.mnemonic != "push" or not ins.operands or ins.operands[0].type != X.X86_OP_IMM:
@@ -183,9 +184,22 @@ class FunctionTranslator:
         and continue at R. Returns ({anchor address: statement}, {addresses to drop})."""
         combos: dict[int, str] = {}
         skip: set[int] = set()
-        for k in range(len(insns) - 2):
-            a, b, c = insns[k], insns[k + 1], insns[k + 2]
-            if b.address != a.address + a.size or c.address != b.address + b.size:
+        for k in range(len(insns) - 1):
+            a, b = insns[k], insns[k + 1]
+            if b.address != a.address + a.size:
+                continue
+            # push R; jmp T, with R just past the jmp: a hidden call to T returning to R.
+            if b.mnemonic == "jmp" and b.operands and b.operands[0].type == X.X86_OP_IMM:
+                r, t = self._imm_push(a), b.operands[0].imm & 0xffffffff
+                if r is not None and 0 <= r - (b.address + b.size) <= self.PUSH_JMP_GAP:
+                    self.cur = a.address
+                    combos[a.address] = self._obf_call(t, r)
+                    skip.add(b.address)
+                continue
+            if k + 2 >= len(insns):
+                continue
+            c = insns[k + 2]
+            if c.address != b.address + b.size:
                 continue
             if c.mnemonic != "ret" or c.op_str:
                 continue
@@ -545,8 +559,27 @@ class FunctionTranslator:
         for t in targets:
             self.labels.add(t)
         cases = " ".join(f"case 0x{t:08x}u: goto L_{t:08x};" for t in sorted(set(targets)))
+        slot_fn = self._slot_function(o[0])
+        if slot_fn is not None and slot_fn not in targets:
+            # A stolen prologue: the slot names a whole function. Jump to it directly while
+            # the slot still holds it; a slot rewritten at run time goes through dispatch.
+            cases = (cases + " " if cases else "") + f"case 0x{slot_fn:08x}u: {{ {fn_name(slot_fn)}(c); return; }}"
         return (f"{{ uint32_t t_ = {value}; switch (t_) {{ {cases} "
                 f"default: jump_indirect(c, t_, 0x{ins.address:08x}u); return; }} }}")
+
+    def _slot_function(self, op) -> int | None:
+        """The translated function a fixed slot (`jmp dword ptr [slot]`) holds in the image."""
+        if op.type != X.X86_OP_MEM or op.mem.base or op.mem.index or op.mem.segment:
+            return None
+        slot = op.mem.disp & 0xffffffff
+        try:
+            raw = self.p.pe.read(slot - self.p.base, 4)
+        except (ValueError, IndexError):
+            return None
+        if len(raw) != 4:
+            return None
+        value = int.from_bytes(raw, "little")
+        return value if value in self.p.entries else None
 
     def op_call(self, ins, o):
         if o[0].type == X.X86_OP_IMM:

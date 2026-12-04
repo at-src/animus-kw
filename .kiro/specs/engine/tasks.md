@@ -164,7 +164,7 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
 - [x] 15. Port a 2D DirectDraw game with the agent
   - _Requirements: 12.1, 12.2, 12.3_
 
-- [ ] 16. Port a 3D Direct3D 8 game with the agent
+- [x] 16. Port a 3D Direct3D 8 game with the agent
   - _Requirements: 12.1, 12.2, 12.3_
 
 ## Notes

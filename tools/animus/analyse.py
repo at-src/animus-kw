@@ -253,6 +253,12 @@ class Analyser:
         if gid in _UNCOND_JUMP:
             target = self._branch_target(ins)
             if target is not None:
+                cont = self._push_jmp_call(block, ins, target)
+                if cont is not None:
+                    func.callees.add(target)
+                    block.successors.append(cont)
+                    block.terminator = "obfuscated-call"
+                    return True
                 if self._is_exec(target):
                     if self._looks_like_tail_call(func, target):
                         func.tail_calls.add(target)
@@ -270,6 +276,12 @@ class Analyser:
                 block.terminator = "jump-table"
             else:
                 thunk = self._call_thunk(ins)
+                slot_target = None if thunk else self._slot_target(ins)
+                if slot_target is not None:
+                    # A stolen prologue: the slot names a whole function, so this is a tail jump.
+                    func.tail_calls.add(slot_target)
+                    block.terminator = "tail-call-pointer"
+                    return True
                 block.terminator = "jmp-indirect-import" if thunk else "jmp-indirect"
                 if thunk:
                     func.tail_calls_import = True
@@ -454,6 +466,34 @@ class Analyser:
             return None
         return t, r
 
+    # How far past a `push R; jmp T` the continuation R may lie; obfuscated code puts junk there.
+    _PUSH_JMP_GAP = 16
+
+    def _push_jmp_call(self, block: Block, ins, target: int) -> int | None:
+        """`push R; jmp T` is a call to T that returns to R, R a few bytes past the jmp with
+        junk between: obfuscated code hides calls this way. Returns R, or None for a plain jump."""
+        if len(block.instructions) < 2 or not self._is_exec(target):
+            return None
+        push = block.instructions[-2]
+        r = self._push_imm(push)
+        end = ins.address + ins.size
+        if r is None or push.address + push.size != ins.address:
+            return None
+        if not (0 <= r - end <= self._PUSH_JMP_GAP) or not self._is_exec(r):
+            return None
+        return r
+
+    def _slot_target(self, ins) -> int | None:
+        """For `jmp dword ptr [slot]` with a fixed slot in the image (not an import), the
+        function the slot holds, if it points at code."""
+        op = ins.operands[0] if ins.operands else None
+        if op is None or op.type != csx86.X86_OP_MEM or op.mem.base or op.mem.index or op.mem.segment:
+            return None
+        slot = op.mem.disp & 0xFFFFFFFF
+        if not self._in_image(slot):
+            return None
+        (value,) = struct.unpack("<I", self._read(slot, 4))
+        return value if self._is_exec(value) else None
     def _looks_like_tail_call(self, func: Function, target: int) -> bool:
         """A jump to another known function's start, or far outside this function's
         bytes, is a tail call rather than a branch within the function."""

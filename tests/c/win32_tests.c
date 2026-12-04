@@ -867,6 +867,122 @@ static void test_mm_timers(void) {
     CHECK(g_tick_periodic <= seen + 1);
 }
 
+/* WaitForMultipleObjects waiting for all takes no signal until every object is signaled. */
+static void test_wait_all(void) {
+    uint32_t a = call("kernel32.dll", "CreateEventA", 4, 0, 0, 1, 0);       /* auto-reset, signaled */
+    uint32_t b = call("kernel32.dll", "CreateEventA", 4, 0, 0, 0, 0);       /* auto-reset, not signaled */
+    uint32_t hs = buf(8);
+    W32(hs, a); W32(hs + 4, b);
+    CHECK(call("kernel32.dll", "WaitForMultipleObjects", 4, 2, hs, 1, 0) == 0x102u);   /* WAIT_TIMEOUT */
+    CHECK(call("kernel32.dll", "WaitForSingleObject", 2, a, 0) == 0);                  /* a kept its signal */
+    call("kernel32.dll", "SetEvent", 1, a);
+    call("kernel32.dll", "SetEvent", 1, b);
+    CHECK(call("kernel32.dll", "WaitForMultipleObjects", 4, 2, hs, 1, 0) == 0);
+    CHECK(call("kernel32.dll", "WaitForSingleObject", 2, a, 0) == 0x102u);            /* both taken */
+    CHECK(call("kernel32.dll", "WaitForSingleObject", 2, b, 0) == 0x102u);
+}
+
+/* Profile strings: setting a key again replaces it; a NULL value removes it. */
+static void test_profile_strings(void) {
+    uint32_t file = str("C:\\Game\\settings.ini"), out = buf(64);
+    call("kernel32.dll", "WritePrivateProfileStringA", 4, str("Video"), str("Mode"), str("640"), file);
+    call("kernel32.dll", "WritePrivateProfileStringA", 4, str("Sound"), str("On"), str("1"), file);
+    call("kernel32.dll", "WritePrivateProfileStringA", 4, str("video"), str("mode"), str("800"), file);
+    call("kernel32.dll", "GetPrivateProfileStringA", 6, str("Video"), str("Mode"), str(""), out, 64, file);
+    CHECK(strcmp(GSTR(out), "800") == 0);
+    call("kernel32.dll", "GetPrivateProfileStringA", 6, str("Sound"), str("On"), str(""), out, 64, file);
+    CHECK(strcmp(GSTR(out), "1") == 0);
+    call("kernel32.dll", "WritePrivateProfileStringA", 4, str("Video"), str("Mode"), 0, file);
+    call("kernel32.dll", "GetPrivateProfileStringA", 6, str("Video"), str("Mode"), str("none"), out, 64, file);
+    CHECK(strcmp(GSTR(out), "none") == 0);
+    char host[1024];
+    path_map("C:\\Game\\settings.ini", host, sizeof host, 0);
+    FILE *f = fopen(host, "rb");
+    char text[256] = { 0 };
+    if (f) { fread(text, 1, sizeof text - 1, f); fclose(f); }
+    CHECK(strstr(text, "800") == NULL && strstr(text, "640") == NULL);   /* no stale or duplicate key */
+}
+
+/* GetFileTime gives the file's own time, not the clock's. */
+static void test_file_time(void) {
+    FILE *f = fopen("stamp.bin", "wb");
+    fputs("x", f);
+    fclose(f);
+    uint32_t h = call("kernel32.dll", "CreateFileA", 7, str("C:\\Game\\stamp.bin"), 0x80000000u, 1, 0, 3, 0x80, 0);
+    uint32_t t1 = buf(8), t2 = buf(8);
+    CHECK(call("kernel32.dll", "GetFileTime", 4, h, 0, 0, t1) == 1);
+    struct timespec ts = { 1, 100000000L };
+    nanosleep(&ts, NULL);
+    CHECK(call("kernel32.dll", "GetFileTime", 4, h, 0, 0, t2) == 1);
+    CHECK(R64(t1) == R64(t2) && R64(t1) != 0);
+    call("kernel32.dll", "CloseHandle", 1, h);
+}
+
+/* Punctuation and shifted digits reach the focus window as WM_CHAR. */
+static uint32_t g_chars[8];
+static int g_nchars;
+static void char_proc(Cpu *c) {
+    if (ARG(1) == 0x0102 && g_nchars < 8) g_chars[g_nchars++] = ARG(2);
+    RET(4, ARG(1) == 0x0081 ? 1 : 0);   /* WM_NCCREATE: go on creating */
+}
+static void test_wm_char(void) {
+    uint32_t wc = buf(40);
+    W32(wc + 4, thunk_register(char_proc, "char_proc"));
+    W32(wc + 36, str("CharClass"));
+    call("user32.dll", "RegisterClassA", 1, wc);
+    uint32_t w = call("user32.dll", "CreateWindowExA", 12, 0, str("CharClass"), str(""), 0x10000000u,
+                      0, 0, 10, 10, 0, 0, 0x400000, 0);
+    call("user32.dll", "SetFocus", 1, w);
+    uint32_t msg = buf(28);
+    while (call("user32.dll", "PeekMessageA", 5, msg, 0, 0, 0, 1)) {}
+    g_nchars = 0;
+    input_key(0xbe, 1); input_key(0xbe, 0);                       /* . */
+    for (int i = 0; i < 4; i++)
+        while (call("user32.dll", "PeekMessageA", 5, msg, 0, 0, 0, 1)) call("user32.dll", "DispatchMessageA", 1, msg);
+    input_key(0x10, 1);                                           /* Shift held while 1 is pressed: ! */
+    input_key(0x31, 1); input_key(0x31, 0);
+    for (int i = 0; i < 4; i++)
+        while (call("user32.dll", "PeekMessageA", 5, msg, 0, 0, 0, 1)) call("user32.dll", "DispatchMessageA", 1, msg);
+    input_key(0x10, 0);
+    for (int i = 0; i < 4; i++)
+        while (call("user32.dll", "PeekMessageA", 5, msg, 0, 0, 0, 1)) call("user32.dll", "DispatchMessageA", 1, msg);
+    CHECK(g_nchars == 2 && g_chars[0] == '.' && g_chars[1] == '!');
+    call("user32.dll", "DestroyWindow", 1, w);
+}
+
+/* A duplicated sound buffer plays the original's data. */
+static void test_duplicate_sound(void) {
+    uint32_t pds = buf(4);
+    call("dsound.dll", "DirectSoundCreate", 3, 0, pds, 0);
+    uint32_t ds = R32(pds), wfx = buf(18), desc = buf(36), pbuf = buf(4), pdup = buf(4);
+    W16(wfx, 1); W16(wfx + 2, 1); W32(wfx + 4, 22050); W32(wfx + 8, 44100); W16(wfx + 12, 2); W16(wfx + 14, 16);
+    W32(desc, 36); W32(desc + 8, 4096); W32(desc + 16, wfx);
+    CHECK(method(ds, 3, 3, desc, pbuf, 0) == 0);
+    CHECK(method(ds, 5, 2, R32(pbuf), pdup) == 0);                 /* DuplicateSoundBuffer */
+    uint32_t p1 = buf(4), n1 = buf(4), q1 = buf(4), m1 = buf(4);
+    method(R32(pbuf), 11, 7, 0, 16, p1, n1, 0, 0, 0);              /* Lock the original */
+    W32(R32(p1), 0x12345678u);
+    method(R32(pbuf), 19, 4, R32(p1), R32(n1), 0, 0);
+    method(R32(pdup), 11, 7, 0, 16, q1, m1, 0, 0, 0);              /* Lock the duplicate */
+    CHECK(R32(R32(q1)) == 0x12345678u);
+    method(R32(pdup), 19, 4, R32(q1), R32(m1), 0, 0);
+    method(R32(pdup), 2, 0);                                       /* Release the duplicate */
+    method(R32(pbuf), 11, 7, 0, 16, p1, n1, 0, 0, 0);
+    CHECK(R32(R32(p1)) == 0x12345678u);                            /* the original keeps its data */
+    method(R32(pbuf), 19, 4, R32(p1), R32(n1), 0, 0);
+    method(R32(pbuf), 2, 0);
+}
+
+/* Released address space is used again. */
+static void test_valloc_reuse(void) {
+    uint32_t a = call("kernel32.dll", "VirtualAlloc", 4, 0, 1u << 20, 0x3000, 4);
+    CHECK(a != 0);
+    CHECK(call("kernel32.dll", "VirtualFree", 3, a, 0, 0x8000) == 1);
+    uint32_t b = call("kernel32.dll", "VirtualAlloc", 4, 0, 1u << 20, 0x3000, 4);
+    CHECK(b == a);
+    call("kernel32.dll", "VirtualFree", 3, b, 0, 0x8000);
+}
+
 /* A DLL the game ships but that cannot run here: its exports answer with the profile's values. */
 static void test_stand_ins(void) {
     extern int standin_load(const char *file);
@@ -910,6 +1026,12 @@ int main(void) {
     test_stand_ins();
     test_mm_timers();
     test_idiv16();
+    test_wait_all();
+    test_profile_strings();
+    test_file_time();
+    test_wm_char();
+    test_duplicate_sound();
+    test_valloc_reuse();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

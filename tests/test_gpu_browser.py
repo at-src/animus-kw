@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import threading
 
+import pytest
+
 from animus import web
 from animus.build import ROOT, emcc, engine_sources
 from test_browser import CHECK, pytestmark  # noqa: F401  (same skip: Emscripten and playwright-core)
@@ -124,6 +126,8 @@ def test_gpu_matches_reference_rasterizer(tmp_path):
     for line in report.get("logs", []):
         if "parity scene" in line:
             print(line)
+    if result.startswith("parity: no WebGPU"):
+        pytest.skip("this Chromium has no WebGPU adapter")
     m = re.match(r"parity: (\d+) of (\d+) scenes match, (\d+) call failures, (\d+) WebGPU errors", result)
     assert m, detail
     assert m.groups() == (str(len(SCENES)), str(len(SCENES)), "0", "0"), detail

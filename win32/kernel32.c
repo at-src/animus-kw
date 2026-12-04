@@ -572,6 +572,21 @@ static void deadline_after(struct timespec *ts, uint32_t ms) {
     if (ts->tv_nsec >= 1000000000L) { ts->tv_sec++; ts->tv_nsec -= 1000000000L; }
 }
 
+/* 1 when the object is signaled for this thread, without taking the signal. */
+static int sync_ready(SyncObj *s) {
+    pthread_mutex_lock(&s->m);
+    int r;
+    switch (s->kind) {
+    case HK_EVENT: r = s->count != 0; break;
+    case HK_SEMAPHORE: r = s->count > 0; break;
+    case HK_MUTEX: r = !s->count || s->owner == self_id(); break;
+    case HK_THREAD: r = s->done; break;
+    default: r = 1; break;
+    }
+    pthread_mutex_unlock(&s->m);
+    return r;
+}
+
 static uint32_t sync_wait(SyncObj *s, uint32_t ms) {
     struct timespec deadline;
     if (ms != INFINITE_WAIT) deadline_after(&deadline, ms);
@@ -690,12 +705,19 @@ WINAPI_FN(WaitForMultipleObjects) {
     double end = ms == INFINITE_WAIT ? 1e300 : guest_seconds() + ms / 1000.0;
     for (;;) {
         if (all) {
+            /* Signals are taken only when every object is signaled, as Windows does. */
             int ok = 1;
-            for (uint32_t i = 0; i < n; i++) {
+            for (uint32_t i = 0; i < n && ok; i++) {
                 SyncObj *s = sync_of(R32(handles + 4 * i));
-                if (s && sync_wait(s, 0) != WAIT_OBJECT_0) ok = 0;
+                if (s && !sync_ready(s)) ok = 0;
             }
-            if (ok) RET(4, WAIT_OBJECT_0);
+            if (ok) {
+                for (uint32_t i = 0; i < n; i++) {
+                    SyncObj *s = sync_of(R32(handles + 4 * i));
+                    if (s) sync_wait(s, 0);
+                }
+                RET(4, WAIT_OBJECT_0);
+            }
         } else {
             for (uint32_t i = 0; i < n; i++) {
                 SyncObj *s = sync_of(R32(handles + 4 * i));
@@ -1243,8 +1265,16 @@ WINAPI_FN(SetEndOfFile) {
     RET(1, 1);
 }
 
+/* The file's own modification time (creation and access times report the same). */
 WINAPI_FN(GetFileTime) {
-    for (int i = 1; i <= 3; i++) if (ARG(i)) W64(ARG(i), filetime_now());
+    WinHandle *w = handle_get(ARG(0), HK_FILE);
+    FileObj *fo = w ? w->obj : NULL;
+    uint64_t ft = filetime_now();
+    struct stat st;
+    if (fo && fo->f && fstat(fileno(fo->f), &st) == 0)
+        ft = ((uint64_t)st.st_mtime + 11644473600ull) * 10000000ull;
+    else if (!fo || !fo->f) RET(4, 0);
+    for (int i = 1; i <= 3; i++) if (ARG(i)) W64(ARG(i), ft);
     RET(4, 1);
 }
 
@@ -1899,16 +1929,81 @@ WINAPI_FN(GetProfileStringA) {
 
 WINAPI_FN(GetProfileIntA) { RET(3, ARG(2)); }
 
+/* Rewrites the file with the key set, replaced or removed. A NULL key removes the section;
+ * a NULL value removes the key. Section and key names compare without case. */
+static int ini_line_is_section(const char *line, const char *section) {
+    const char *p = line;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '[') return 0;
+    p++;
+    size_t n = strlen(section);
+    return strncasecmp_portable(p, section, n) == 0 && p[n] == ']';
+}
+
+static int ini_line_is_key(const char *line, const char *key) {
+    const char *p = line;
+    while (*p == ' ' || *p == '\t') p++;
+    size_t n = strlen(key);
+    if (strncasecmp_portable(p, key, n) != 0) return 0;
+    p += n;
+    while (*p == ' ' || *p == '\t') p++;
+    return *p == '=';
+}
+
 WINAPI_FN(WritePrivateProfileStringA) {
-    /* Append-only write: enough for games that save settings and read them back. */
-    if (!ARG(0) || !ARG(1)) RET(4, 1);
-    char host[1024];
+    if (!ARG(0)) RET(4, 0);
+    const char *section = GSTR(ARG(0)), *key = ARG(1) ? GSTR(ARG(1)) : NULL, *value = ARG(2) ? GSTR(ARG(2)) : NULL;
+    char host[1024], rhost[1024];
+    int found = path_map(ini_path(ARG(3)), rhost, sizeof rhost, 0);
     path_map(ini_path(ARG(3)), host, sizeof host, 1);
-    FILE *f = fopen(host, "a");
+    char *text = NULL;
+    size_t len = 0;
+    FILE *f = found ? fopen(rhost, "rb") : NULL;
     if (f) {
-        fprintf(f, "[%s]\n%s=%s\n", GSTR(ARG(0)), GSTR(ARG(1)), ARG(2) ? GSTR(ARG(2)) : "");
+        fseek(f, 0, SEEK_END);
+        long n = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        text = malloc((size_t)(n > 0 ? n : 0) + 1);
+        len = text ? fread(text, 1, (size_t)(n > 0 ? n : 0), f) : 0;
         fclose(f);
     }
+    if (!text) text = calloc(1, 1);
+    text[len] = 0;
+    FILE *o = fopen(host, "wb");
+    if (!o) { free(text); RET(4, 0); }
+    int in_section = 0, section_seen = 0, written = 0;
+    char *line = text;
+    while (*line) {
+        char *end = strchr(line, '\n');
+        size_t n = end ? (size_t)(end - line + 1) : strlen(line);
+        char saved = line[n];
+        line[n] = 0;
+        int is_header = 0;
+        {
+            const char *p = line;
+            while (*p == ' ' || *p == '\t') p++;
+            is_header = *p == '[';
+        }
+        if (is_header) {
+            if (in_section && key && value && !written) { fprintf(o, "%s=%s\r\n", key, value); written = 1; }
+            in_section = ini_line_is_section(line, section);
+            if (in_section) section_seen = 1;
+            if (!(in_section && !key)) fputs(line, o);
+        } else if (in_section) {
+            if (!key) { /* the section is being removed */ }
+            else if (ini_line_is_key(line, key)) {
+                if (value && !written) { fprintf(o, "%s=%s\r\n", key, value); written = 1; }
+            } else fputs(line, o);
+        } else fputs(line, o);
+        line[n] = saved;
+        line += n;
+    }
+    if (key && value && !written) {
+        if (!section_seen) fprintf(o, "%s[%s]\r\n", len && text[len - 1] != '\n' ? "\r\n" : "", section);
+        fprintf(o, "%s=%s\r\n", key, value);
+    }
+    fclose(o);
+    free(text);
     RET(4, 1);
 }
 

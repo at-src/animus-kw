@@ -129,9 +129,9 @@ static int stored(Inflater *s) {
 }
 
 static int fixed(Inflater *s) {
-    static Huffman lencode, distcode;
-    static int ready;
-    if (!ready) {
+    /* Built per block: cheap, and safe when several threads decode at once. */
+    Huffman lencode, distcode;
+    {
         short lengths[288];
         int i = 0;
         for (; i < 144; i++) lengths[i] = 8;
@@ -141,7 +141,6 @@ static int fixed(Inflater *s) {
         build(&lencode, lengths, 288);
         for (i = 0; i < 30; i++) lengths[i] = 5;
         build(&distcode, lengths, 30);
-        ready = 1;
     }
     return codes(s, &lencode, &distcode);
 }

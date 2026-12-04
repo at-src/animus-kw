@@ -218,6 +218,7 @@ int image_load(const char *host_path, LoadedImage *out) {
         }
     }
     if (g_image_count < MAX_IMAGES) g_images[g_image_count++] = img;
+    else log_event("loader", "{\"image_table_full\":\"%s\",\"max\":%d}", jesc(img.name), MAX_IMAGES);
     if (out) *out = img;
     log_event("loader", "{\"image\":\"%s\",\"base\":%u,\"imports\":%u,\"missing\":%u}",
               jesc(img.name), img.base, img.imports_total, img.imports_missing);

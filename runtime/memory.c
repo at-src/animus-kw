@@ -145,12 +145,20 @@ uint32_t valloc_reserve(uint32_t addr, uint32_t size) {
         if (addr < GUEST_VALLOC_LO || addr + size > GUEST_VALLOC_HI) addr = 0;
     }
     if (!addr) {
-        if (g_valloc_top + size > GUEST_VALLOC_HI || g_region_count >= MAX_REGIONS) {
-            heap_leave();
-            return 0;
+        /* The lowest free range: space released earlier is used again. */
+        if (g_region_count >= MAX_REGIONS) { heap_leave(); return 0; }
+        uint32_t best = 0;
+        for (int c = -1; c < g_region_count; c++) {
+            uint32_t at = c < 0 ? GUEST_VALLOC_LO : g_regions[c].base + g_regions[c].size;
+            if (at < GUEST_VALLOC_LO || (uint64_t)at + size > GUEST_VALLOC_HI || (best && at >= best)) continue;
+            int clear = 1;
+            for (int i = 0; i < g_region_count && clear; i++)
+                if (at < g_regions[i].base + g_regions[i].size && at + size > g_regions[i].base) clear = 0;
+            if (clear) best = at;
         }
-        addr = g_valloc_top;
-        g_valloc_top += size;
+        if (!best) { heap_leave(); return 0; }
+        addr = best;
+        if (addr + size > g_valloc_top) g_valloc_top = addr + size;
     }
     g_regions[g_region_count].base = addr;
     g_regions[g_region_count].size = size;

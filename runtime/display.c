@@ -23,6 +23,7 @@ void display_set_mode(int w, int h, int bpp) {
     g_screen.h = h;
     g_screen.bpp = bpp;
     g_screen.pitch = (w * bytes + 3) & ~3;
+    if (g_screen.addr) valloc_release(g_screen.addr);   /* the previous mode's buffer */
     g_screen.addr = valloc_reserve(0, (uint32_t)(g_screen.pitch * h));
     log_event("display", "{\"mode\":[%d,%d,%d]}", w, h, bpp);
 }

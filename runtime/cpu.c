@@ -9,10 +9,13 @@ uint8_t *g_mem;
 uint32_t g_mem_size;
 volatile uint8_t g_atomic_lock;
 
+Cpu *cpu_current(void);   /* the calling guest thread's registers, or NULL (process.c) */
+
 void mem_fault(uint32_t addr, uint32_t size, int write) {
     (void)size;
     static Cpu dummy;
-    runtime_fatal(&dummy, write ? "write-fault" : "read-fault", addr, "outside guest memory");
+    Cpu *c = cpu_current();
+    runtime_fatal(c ? c : &dummy, write ? "write-fault" : "read-fault", addr, "outside guest memory");
 }
 
 void cpu_divide_error(Cpu *c) {

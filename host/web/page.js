@@ -17,10 +17,13 @@ function status(text) { statusEl.textContent = text; }
 
 async function opfsRoot() { return navigator.storage.getDirectory(); }
 
+const COMPLETE = ".animus-copy-complete";   // written last, so an interrupted copy is redone
+
 async function hasGame() {
   try {
     const game = await (await opfsRoot()).getDirectoryHandle("game");
     await findFile(game, config.exe);
+    await game.getFileHandle(COMPLETE);
     return true;
   } catch { return false; }
 }
@@ -43,6 +46,7 @@ async function* walk(dirHandle, prefix = "") {
 async function copyInto(files) {
   // files: array of [relativePath, File]
   const root = await opfsRoot();
+  try { await root.removeEntry("game", { recursive: true }); } catch {}
   const game = await root.getDirectoryHandle("game", { create: true });
   const total = files.reduce((n, [, f]) => n + f.size, 0) || 1;
   let done = 0;
@@ -56,6 +60,7 @@ async function copyInto(files) {
     done += file.size;
     status(`Copying ${path} (${Math.round(100 * done / total)}%)`);
   }
+  await (await (await game.getFileHandle(COMPLETE, { create: true })).createWritable()).close();
   status("");
 }
 
@@ -77,12 +82,17 @@ async function pickFolder() {
 
 // A same-origin file list (config.files_url): for a copy the player serves to themselves.
 async function loadFromServer() {
-  const list = await (await fetch(config.files_url)).json();
+  const fetchOk = async (url) => {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${url}: ${r.status} ${r.statusText}`);
+    return r;
+  };
+  const list = await (await fetchOk(config.files_url)).json();
   const base = new URL(config.files_base || config.files_url,
                        location.href);
   const files = [];
   for (const path of list) {
-    const blob = await (await fetch(new URL(path.split("/").map(encodeURIComponent).join("/"), base))).blob();
+    const blob = await (await fetchOk(new URL(path.split("/").map(encodeURIComponent).join("/"), base))).blob();
     files.push([path, blob]);
   }
   await copyInto(files);

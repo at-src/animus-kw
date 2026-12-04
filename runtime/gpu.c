@@ -390,8 +390,7 @@ static void gpu_surface_read(uint32_t addr) {
     int i = target_find(addr);
     if (i < 0 || !g_targets[i].gpu_newer) return;
     if (!reserve(8)) return;
-    static volatile int32_t done;
-    __atomic_store_n(&done, 0, __ATOMIC_RELEASE);
+    volatile int32_t done = 0;   /* this call's own flag: the page writes it, this thread waits on it */
     g_open = 0;
     put(GPU_READBACK);
     put(addr);

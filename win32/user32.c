@@ -664,6 +664,37 @@ static uint32_t key_lparam(int vk, int up) {
     return 1u | (vk_to_scan((uint32_t)vk) << 16) | (up ? 0xc0000000u : 0);
 }
 
+/* The character a key gives on the US layout, or 0 for a key with none. */
+static uint32_t vk_char(int vk, int shift) {
+    if (vk >= 0x41 && vk <= 0x5a) return shift ? (uint32_t)vk : (uint32_t)vk + 32;
+    if (vk >= 0x30 && vk <= 0x39) return shift ? (uint8_t)")!@#$%^&*("[vk - 0x30] : (uint32_t)vk;
+    if (vk >= 0x60 && vk <= 0x69) return (uint32_t)('0' + vk - 0x60);
+    switch (vk) {
+    case 0x08: return 8;
+    case 0x09: return 9;
+    case 0x0d: return 13;
+    case 0x1b: return 27;
+    case 0x20: return ' ';
+    case 0x6a: return '*';
+    case 0x6b: return '+';
+    case 0x6d: return '-';
+    case 0x6e: return '.';
+    case 0x6f: return '/';
+    case 0xba: return shift ? ':' : ';';
+    case 0xbb: return shift ? '+' : '=';
+    case 0xbc: return shift ? '<' : ',';
+    case 0xbd: return shift ? '_' : '-';
+    case 0xbe: return shift ? '>' : '.';
+    case 0xbf: return shift ? '?' : '/';
+    case 0xc0: return shift ? '~' : '`';
+    case 0xdb: return shift ? '{' : '[';
+    case 0xdc: return shift ? '|' : '\\';
+    case 0xdd: return shift ? '}' : ']';
+    case 0xde: return shift ? '"' : '\'';
+    }
+    return 0;
+}
+
 static int g_last_mx = -1, g_last_my = -1;
 
 static void pump_input(void) {
@@ -675,11 +706,8 @@ static void pump_input(void) {
             g_input.pressed[vk] = 0;
             int sys = vk == 0x12;   /* VK_MENU */
             post_message(target, sys ? WM_SYSKEYDOWN : WM_KEYDOWN, (uint32_t)vk, key_lparam(vk, 0));
-            if ((vk >= 0x30 && vk <= 0x5a) || vk == 0x20 || vk == 0x0d || vk == 0x08 || vk == 0x1b) {
-                uint32_t ch = (uint32_t)vk;
-                if (vk >= 0x41 && vk <= 0x5a && !g_input.keys[0x10]) ch = (uint32_t)tolower(vk);
-                post_message(target, WM_CHAR, ch, key_lparam(vk, 0));
-            }
+            uint32_t ch = g_input.keys[0x11] || g_input.keys[0x12] ? 0 : vk_char(vk, g_input.keys[0x10]);
+            if (ch) post_message(target, WM_CHAR, ch, key_lparam(vk, 0));
         }
         if (g_input.released[vk]) {
             g_input.released[vk] = 0;

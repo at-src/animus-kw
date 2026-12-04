@@ -98,7 +98,7 @@ static void *watchdog(void *arg) {
             log_event("run-end", "{\"reason\":\"seconds\",\"frames\":%llu}",
                       (unsigned long long)display_frame_count());
             if (g_wav) wav_header();   /* the data size as it ends */
-    fflush(NULL);
+            fflush(NULL);
             _Exit(0);
         }
     }
@@ -135,7 +135,7 @@ int host_platform_init(int argc, char **argv) {
             if (registry_load(kv + 9) != 0) fprintf(stderr, "animus: cannot read registry file %s\n", kv + 9);
         }
     }
-    if (g_max_seconds > 0) {
+    {   /* hang samples for every run; the time limit only when one is set */
         pthread_t t;
         pthread_create(&t, NULL, watchdog, NULL);
         pthread_detach(t);

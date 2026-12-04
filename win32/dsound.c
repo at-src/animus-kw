@@ -36,6 +36,7 @@ typedef struct DSBuffer {
     int playing, looping;
     Notify notes[64];
     int note_count;
+    int *mem_refs;               /* shared by duplicates of one buffer; NULL: this buffer's own */
     struct DSBuffer *next;
 } DSBuffer;
 
@@ -191,7 +192,9 @@ static void b_Release(Cpu *c) {
     for (DSBuffer **p = &g_buffers; *p; p = &(*p)->next)
         if (*p == b) { *p = b->next; break; }
     pthread_mutex_unlock(&g_mix);
-    if (b->mem) heap_free(b->mem);
+    if (b->mem_refs) {
+        if (--*b->mem_refs == 0) { if (b->mem) heap_free(b->mem); free(b->mem_refs); }
+    } else if (b->mem) heap_free(b->mem);
     com_object_free(b->obj);
     if (b->notify_obj) com_object_free(b->notify_obj);
     free(b);
@@ -390,8 +393,10 @@ static void ds_DuplicateSoundBuffer(Cpu *c) {
     b->playing = 0;
     b->note_count = 0;
     b->notify_obj = 0;
-    b->mem = heap_alloc(src->size ? src->size : 4, 0);
-    memcpy(HP(b->mem), HP(src->mem), src->size);
+    /* A duplicate plays the same sound data, so writes to either buffer reach both. */
+    if (!src->mem_refs) { src->mem_refs = malloc(sizeof *src->mem_refs); *src->mem_refs = 1; }
+    ++*src->mem_refs;
+    b->mem_refs = src->mem_refs;
     b->obj = com_object(g_vt_buf, b);
     pthread_mutex_lock(&g_mix);
     b->next = g_buffers;

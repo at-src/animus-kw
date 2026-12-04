@@ -108,9 +108,13 @@ uint32_t thread_tls_alloc(void) {
     return 0xffffffffu;
 }
 
+Cpu *cpu_current(void) { return t_self ? &t_self->cpu : NULL; }
+
 int thread_tls_free(uint32_t slot) {
     if (slot >= TLS_SLOTS) return 0;
+    lock();
     g_tls_used[slot] = 0;
+    unlock();
     return 1;
 }
 

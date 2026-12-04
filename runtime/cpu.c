@@ -87,7 +87,8 @@ uint64_t fpu_store_int(const Cpu *c, double v, int bits, int truncate) {
     return (uint64_t)(int64_t)r;
 }
 
-/* A Pentium-class CPU with x87, TSC and CMOV; no MMX or SSE, so code takes plain paths. */
+/* A Pentium II-class CPU with x87, TSC, CMOV and MMX; no SSE, so code takes its non-SSE paths.
+ * MMX is reported because some code has no other path, video decoders among them. */
 void cpu_cpuid(Cpu *c) {
     switch (c->eax) {
     case 0:
@@ -97,7 +98,7 @@ void cpu_cpuid(Cpu *c) {
     case 1:
         c->eax = 0x00000633u;  /* family 6 */
         c->ebx = 0; c->ecx = 0;
-        c->edx = (1u << 0) | (1u << 4) | (1u << 8) | (1u << 15);  /* FPU, TSC, CX8, CMOV */
+        c->edx = (1u << 0) | (1u << 4) | (1u << 8) | (1u << 15) | (1u << 23);  /* FPU, TSC, CX8, CMOV, MMX */
         break;
     default:
         c->eax = c->ebx = c->ecx = c->edx = 0;

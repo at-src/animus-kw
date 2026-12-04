@@ -10,6 +10,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "mmx.h"
+
 typedef struct Cpu {
     uint32_t eax, ecx, edx, ebx, esp, ebp, esi, edi;
     /* Each flag is one byte holding 0 or 1. PF is computed from the low byte of the last result. */
@@ -22,6 +24,7 @@ typedef struct Cpu {
     uint16_t fpu_cw, fpu_sw, fpu_tw;
     uint32_t fs_base;          /* guest address of the thread information block */
     void *thread;              /* host thread record */
+    uint64_t mm[8];            /* MMX registers (runtime/mmx.h) */
 } Cpu;
 
 /* ------------------------------------------------------------------ guest memory */

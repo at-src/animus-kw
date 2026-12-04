@@ -34,6 +34,19 @@ TERMINATORS = {"jmp", "ret", "retf", "iret", "iretd", "hlt", "ud2", "int3"}
 
 STRING_OPS = {"movs", "stos", "lods", "scas", "cmps"}
 
+# MMX operations that combine two 64-bit operands lane by lane (runtime/mmx.h: mmx_<name>).
+MMX_BINARY = {
+    "paddb", "paddw", "paddd", "paddq", "psubb", "psubw", "psubd", "psubq",
+    "paddsb", "paddsw", "psubsb", "psubsw", "paddusb", "paddusw", "psubusb", "psubusw",
+    "pmullw", "pmulhw", "pmaddwd",
+    "pcmpeqb", "pcmpeqw", "pcmpeqd", "pcmpgtb", "pcmpgtw", "pcmpgtd",
+    "packsswb", "packssdw", "packuswb",
+    "punpcklbw", "punpcklwd", "punpckldq", "punpckhbw", "punpckhwd", "punpckhdq",
+}
+MMX_SHIFTS = {"psllw", "pslld", "psllq", "psrlw", "psrld", "psrlq", "psraw", "psrad"}
+MMX_LOGIC = {"pand": "{a} & {b}", "pandn": "~{a} & {b}", "por": "{a} | {b}", "pxor": "{a} ^ {b}"}
+MMX_OPS = MMX_BINARY | MMX_SHIFTS | set(MMX_LOGIC) | {"emms"}
+
 
 class Unsupported(Exception):
     pass
@@ -213,6 +226,8 @@ class FunctionTranslator:
         if base in STRING_OPS and m[-1] in "bwd" and (m != "movsd" or self._is_string_movsd(ops)) \
                 and (m != "cmpsd" or len(ops) != 3):
             return self.string_op(ins, base, m[-1], prefix)
+        if m in MMX_OPS or (m in ("movd", "movq") and self._is_mmx_move(ins, ops)):
+            return self.mmx(ins, m, ops)
         handler = getattr(self, "op_" + m, None)
         if handler is not None:
             return handler(ins, ops)
@@ -543,6 +558,48 @@ class FunctionTranslator:
             return f"while (c->ecx) {{ {one} c->ecx--; }}"
         stop = "!c->zf" if prefix in ("rep", "repe", "repz") else "c->zf"
         return f"while (c->ecx) {{ {one} c->ecx--; if ({stop}) break; }}"
+
+    # --- MMX
+
+    @staticmethod
+    def _is_mmx_move(ins, ops) -> bool:
+        names = [ins.reg_name(o.reg) for o in ops if o.type == X.X86_OP_REG]
+        if any(n.startswith("xmm") for n in names):
+            raise Unsupported("SSE register")
+        return any(n.startswith("mm") for n in names)
+
+    def mm(self, ins, op) -> str:
+        name = ins.reg_name(op.reg)
+        if not name.startswith("mm") or name.startswith("xmm"):
+            raise Unsupported(f"MMX register {name}")
+        return f"c->mm[{int(name[2])}]"
+
+    def mload(self, ins, op) -> str:
+        if op.type == X.X86_OP_REG:
+            return self.mm(ins, op)
+        if op.type == X.X86_OP_MEM:
+            return f"R64({self.address(ins, op)})"
+        raise Unsupported("MMX operand kind")
+
+    def mmx(self, ins, m, o) -> str:
+        if m == "emms":
+            # The x87 stack is empty again: tags all free, top back to 0.
+            return "c->top = 0; c->fpu_tw = 0xffff;"
+        if m == "movd":
+            if o[0].type == X.X86_OP_REG and ins.reg_name(o[0].reg).startswith("mm"):
+                return f"{self.mm(ins, o[0])} = (uint64_t){self.load(ins, o[1], 4)};"
+            return self.store(ins, o[0], f"(uint32_t){self.mm(ins, o[1])}", 4)
+        if m == "movq":
+            if o[0].type == X.X86_OP_MEM:
+                return f"W64({self.address(ins, o[0])}, {self.mm(ins, o[1])});"
+            return f"{self.mm(ins, o[0])} = {self.mload(ins, o[1])};"
+        dst = self.mm(ins, o[0])
+        if m in MMX_LOGIC:
+            return f"{dst} = {MMX_LOGIC[m].format(a=dst, b=self.mload(ins, o[1]))};"
+        if m in MMX_SHIFTS:
+            n = f"{o[1].imm & 0xff}u" if o[1].type == X.X86_OP_IMM else self.mload(ins, o[1])
+            return f"{dst} = mmx_{m}({dst}, (uint64_t){n});"
+        return f"{dst} = mmx_{m}({dst}, {self.mload(ins, o[1])});"
 
     # --- x87
 

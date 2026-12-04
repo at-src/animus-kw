@@ -183,6 +183,16 @@ class Profile:
     def extra_entries(self) -> list[int]:
         return list(self.data.get("analysis", {}).get("extra_entries", []))
 
+    def add_extra_entries(self, addresses: list[int]) -> list[int]:
+        """Add guest addresses for the next build to translate, and save. Returns the new ones."""
+        analysis = self.data.setdefault("analysis", {})
+        have = list(analysis.get("extra_entries", []))
+        added = [a for a in addresses if a not in have]
+        if added:
+            analysis["extra_entries"] = have + added
+            self.save()
+        return added
+
     @property
     def overrides(self) -> dict[int, dict]:
         """Guest address -> host-routine record, from [overrides."0x..."] tables."""

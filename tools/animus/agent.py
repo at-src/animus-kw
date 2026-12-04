@@ -118,6 +118,22 @@ def _record_pass(prof: Profile, goal: str, run_dir: Path) -> None:
     p.write_text(json.dumps(passed, indent=1))
 
 
+def seed(pid: str, addresses: list[int] | None = None, run_no: str | None = None) -> dict:
+    """Add guest addresses for the next build to translate. With none given, take the target
+    of the last run's dispatch miss: code reached only at run time, which the next build covers."""
+    prof = load_profile(pid)
+    addrs = list(addresses or [])
+    if not addrs:
+        run_dir = prof.work / "runs" / f"{int(run_no):04d}" if run_no else last_run_dir(pid)
+        cmd = json.loads((run_dir / "command.json").read_text())
+        diag = diagnose_run(run_dir, prof.goal(cmd["goal"]))
+        if diag["outcome"] == "dispatch-miss" and diag.get("fatal", {}).get("addr"):
+            addrs.append(diag["fatal"]["addr"])
+    added = prof.add_extra_entries(addrs)
+    return {"added": [f"0x{a:08x}" for a in added],
+            "extra_entries": [f"0x{a:08x}" for a in prof.extra_entries]}
+
+
 # ---------------------------------------------------------------- diagnose
 
 

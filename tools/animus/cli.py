@@ -67,6 +67,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--args", type=int, help="argument count, when it cannot be read from the game")
     p.set_defaults(run=_cmd_scaffold)
 
+    p = sub.add_parser("seed", help="add addresses for the next build to translate (default: the last run's dispatch miss)")
+    p.add_argument("id")
+    p.add_argument("addr", nargs="*", type=_hex, help="guest addresses; omit to use the last run")
+    p.add_argument("--run", dest="run_no", help="run number (default: the last run)")
+    p.set_defaults(run=_cmd_seed)
+
     p = sub.add_parser("learn", help="record a fix in the learned-fix log")
     p.add_argument("--symptom", required=True)
     p.add_argument("--change", required=True)
@@ -198,6 +204,13 @@ def _cmd_scaffold(args) -> int:
     dll, name = args.import_name.split("!", 1)
     image = load_profile(args.id).work / "build" / "gen" / "image.json" if args.id else None
     _print(scaffold(dll, name, image, args.args))
+    return 0
+
+
+def _cmd_seed(args) -> int:
+    from .agent import seed
+
+    _print(seed(args.id, args.addr, args.run_no))
     return 0
 
 

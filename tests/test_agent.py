@@ -104,6 +104,31 @@ def test_init_run_and_diagnose_missing_import(sandbox, capsys):
     assert json.loads(capsys.readouterr().out)["outcome"] == "goal-reached"
 
 
+def test_seed_adds_addresses_and_reads_the_last_dispatch_miss(sandbox, capsys):
+    game = sandbox / "game"
+    game.mkdir()
+    missing_import_exe(game / "thing.exe")
+    main(["init", str(game), "--id", "g", "--exe", "thing.exe"])
+    capsys.readouterr()
+    # Explicit addresses are added and kept, without duplicates.
+    assert main(["seed", "g", "0x401234", "0x402000"]) == 0
+    assert main(["seed", "g", "0x401234", "0x403000"]) == 0
+    assert profile.load_profile("g").extra_entries == [0x401234, 0x402000, 0x403000]
+    # With no address, seed takes the target of the last run's dispatch miss.
+    prof = profile.load_profile("g")
+    run = prof.work / "runs" / "0001"
+    run.mkdir(parents=True)
+    (run / "command.json").write_text(json.dumps({"goal": "entry"}))
+    (run / "result.json").write_text(json.dumps({"exit_code": 139, "timed_out": False}))
+    (run / "stderr.txt").write_text(json.dumps(
+        {"event": "fatal", "kind": "dispatch-miss", "addr": 0x414950, "detail": "from 0x401050"},
+        separators=(",", ":")))
+    capsys.readouterr()
+    assert main(["seed", "g"]) == 0
+    assert json.loads(capsys.readouterr().out)["added"] == ["0x00414950"]
+    assert 0x414950 in profile.load_profile("g").extra_entries
+
+
 def test_window_goal(sandbox):
     game = sandbox / "game"
     game.mkdir()

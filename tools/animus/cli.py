@@ -58,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("diagnose", help="diagnose a run (default: the last one)")
     p.add_argument("id")
-    p.add_argument("--run", help="run number")
+    p.add_argument("--run", dest="run_no", help="run number")
     p.set_defaults(run=_cmd_diagnose)
 
     p = sub.add_parser("scaffold", help="add a host stub for a missing import")
@@ -181,7 +181,7 @@ def _cmd_diagnose(args) -> int:
     from .profile import load_profile
 
     prof = load_profile(args.id)
-    run_dir = prof.work / "runs" / f"{int(args.run):04d}" if args.run else last_run_dir(args.id)
+    run_dir = prof.work / "runs" / f"{int(args.run_no):04d}" if args.run_no else last_run_dir(args.id)
     cmd = json.loads((run_dir / "command.json").read_text())
     goal = prof.goal(cmd["goal"])
     _print(diagnose_run(run_dir, goal))

@@ -96,6 +96,12 @@ def test_init_run_and_diagnose_missing_import(sandbox, capsys):
     assert d["detail"] == "mystery.dll!DoThing"
     passed = json.loads((prof.work / "goals_passed.json").read_text())
     assert "entry" in passed
+    # `animus diagnose` reads the last run, or the one --run names.
+    capsys.readouterr()
+    assert main(["diagnose", "testgame"]) == 0
+    assert json.loads(capsys.readouterr().out)["outcome"] == "unimplemented-import"
+    assert main(["diagnose", "testgame", "--run", "1"]) == 0
+    assert json.loads(capsys.readouterr().out)["outcome"] == "goal-reached"
 
 
 def test_window_goal(sandbox):

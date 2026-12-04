@@ -20,7 +20,7 @@ def _run(cmd, cwd=None) -> bool:
 def setup() -> int:
     ok = True
     ok &= _run([sys.executable, "-m", "pip", "install", "-q", "capstone>=5.0", "pytest>=8,<9", "unicorn>=2.0",
-                "keystone-engine>=0.9", "ziglang"])
+                "keystone-engine>=0.9", "hypothesis>=6.100,<6.150", "ziglang"])
     if not (EMSDK / "emsdk.py").exists():
         EMSDK.parent.mkdir(parents=True, exist_ok=True)
         ok &= _run(["git", "clone", "--depth", "1", "https://github.com/emscripten-core/emsdk.git", str(EMSDK)])

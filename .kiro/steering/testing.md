@@ -9,6 +9,7 @@ fileMatchPattern: ["tests/**", "pyproject.toml"]
 
 - pytest, run through the project environment: `.venv/bin/python -m pytest -q`.
 - One `tests/test_<area>.py` per area. Helpers: `tests/pebuild.py` builds PE files from assembly, `tests/programs.py` holds whole test programs, `tests/difftest.py` compares instructions against the reference engine.
+- Property-based tests use Hypothesis (`tests/test_properties.py`): one test per correctness property in the design, with generated inputs.
 - Tests that need a toolchain or a browser the machine does not have (Emscripten, Node, Chromium) skip with a reason. They run on a machine that has them before a part is called done.
 
 ## When tests run

@@ -167,6 +167,17 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
 - [x] 16. Port a 3D Direct3D 8 game with the agent
   - _Requirements: 12.1, 12.2, 12.3_
 
+- [x] 17. Property-based tests for the correctness properties
+  - [x] 17.1 Random instruction sequences from random register and flag states match the reference x86 engine
+    - **Property 1: Translated instructions match x86**
+    - **Validates: Requirements 3.2, 3.3, 3.8**
+  - [x] 17.2 Random functions with branches and loops translate to the same C every time
+    - **Property 2: Translation is deterministic**
+    - **Validates: Requirements 3.7**
+  - [x] 17.3 Random guest paths, for reading and writing, map under the game or save folder; writes only under the save folder
+    - **Property 5: Guest file access stays in the game and save folders**
+    - **Validates: Requirements 5.2**
+
 ## Notes
 
 - Tasks 1-14 build the general engine and are tested with programs assembled for the tests; no task before 15 needs a game.
@@ -187,7 +198,8 @@ The plan builds the engine in five phases: foundation (repository, PE reader, su
     { "id": 6, "tasks": ["9", "10"] },
     { "id": 7, "tasks": ["11", "12", "13"] },
     { "id": 8, "tasks": ["14"] },
-    { "id": 9, "tasks": ["15", "16"] }
+    { "id": 9, "tasks": ["15", "16"] },
+    { "id": 10, "tasks": ["17"] }
   ]
 }
 ```

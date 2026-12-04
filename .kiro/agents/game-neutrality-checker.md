@@ -21,7 +21,7 @@ The words to search for are kept outside the repository, one per line, in `work/
 
 ## What to flag
 
-1. **A listed word** anywhere in a tracked file, a staged change or a commit message. Inside `profiles/<id>/` a game's own name is allowed; elsewhere it is not.
+1. **A listed word** anywhere in a tracked file, a staged change or a commit message. Inside `profiles/<id>/` a game's own name is allowed, and so is the name of a ported game in the README's results (the screenshots, their captions and the line listing the ported games); elsewhere it is not.
 2. **Game facts in the engine:** an address, a file name, a registry key or a screen of one game in `runtime/`, `win32/`, `host/`, `tools/`, `knowledge/` or `power/`.
 3. **Machine details:** host names, IP addresses, user names, home-directory paths, instance or account ids.
 4. **Process remarks:** schedules, deadlines, sessions, or who or what wrote a change.

@@ -11,7 +11,7 @@ This covers documents, specs, steering, the Power's instructions, code comments,
 
 - Write what the project does and why, in product and design terms. A scope or design decision is justified by what it does for players, ports or the engine.
 - Write only what was asked for. No extra claims, notes or commentary.
-- Do not name other recompilation or porting projects, or specific commercial games, in the engine, its documents or its history. Game facts belong in profiles.
+- Do not name other recompilation or porting projects, or specific commercial games, in the engine, its documents or its history. Game facts belong in profiles. The one exception is the README's results: its screenshots, their captions and the line saying which games Animus has ported may name those games.
 - Do not mention how the work was organised: schedules, deadlines, sessions, or who or what wrote a change.
 - Machine-specific details (host names, addresses, local paths) stay out.
 - Claims about behaviour are true of the code as committed. A feature that is planned is called planned.

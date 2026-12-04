@@ -9,12 +9,13 @@ uint8_t *g_mem;
 uint32_t g_mem_size;
 volatile uint8_t g_atomic_lock;
 
-Cpu *cpu_current(void);   /* the calling guest thread's registers, or NULL (process.c) */
+/* The calling guest thread's registers, set by the process code; NULL in programs without it. */
+Cpu *(*cpu_current_hook)(void);
 
 void mem_fault(uint32_t addr, uint32_t size, int write) {
     (void)size;
     static Cpu dummy;
-    Cpu *c = cpu_current();
+    Cpu *c = cpu_current_hook ? cpu_current_hook() : NULL;
     runtime_fatal(c ? c : &dummy, write ? "write-fault" : "read-fault", addr, "outside guest memory");
 }
 

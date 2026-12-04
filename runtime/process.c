@@ -76,7 +76,11 @@ void log_import_first_call(const char *dll, const char *name) {
 #define TLS_SLOTS 64
 static uint8_t g_tls_used[TLS_SLOTS];
 
+static Cpu *cpu_current(void) { return t_self ? &t_self->cpu : NULL; }
+extern Cpu *(*cpu_current_hook)(void);
+
 GuestThread *thread_create_record(uint32_t stack_size) {
+    cpu_current_hook = cpu_current;   /* faults report the faulting thread's registers */
     GuestThread *t = calloc(1, sizeof *t);
     stack_size = (stack_size + 0xffffu) & ~0xffffu;
     if (stack_size < 0x100000u) stack_size = 0x100000u;
@@ -108,7 +112,6 @@ uint32_t thread_tls_alloc(void) {
     return 0xffffffffu;
 }
 
-Cpu *cpu_current(void) { return t_self ? &t_self->cpu : NULL; }
 
 int thread_tls_free(uint32_t slot) {
     if (slot >= TLS_SLOTS) return 0;

@@ -168,6 +168,46 @@ class FunctionTranslator:
             return f"PUSH32(c, 0x{ret:08x}u); call_indirect(c, 0x{direct:08x}u);"
         return f"{{ uint32_t t_ = {target_expr}; PUSH32(c, 0x{ret:08x}u); call_indirect(c, t_); }}"
 
+    # ------------------------------------------------------------ obfuscated calls
+
+    @staticmethod
+    def _imm_push(ins) -> int | None:
+        if ins.mnemonic != "push" or not ins.operands or ins.operands[0].type != X.X86_OP_IMM:
+            return None
+        return ins.operands[0].imm & 0xffffffff
+
+    def _obfuscated_calls(self, insns) -> tuple[dict[int, str], set[int]]:
+        """`push R; push T; ret` is a hidden call to T returning to R (obfuscated code writes
+        calls this way). The runtime's `ret` returns from the C function rather than jumping
+        to the popped address, so the literal form would never reach T. Emit a real call to T
+        and continue at R. Returns ({anchor address: statement}, {addresses to drop})."""
+        combos: dict[int, str] = {}
+        skip: set[int] = set()
+        for k in range(len(insns) - 2):
+            a, b, c = insns[k], insns[k + 1], insns[k + 2]
+            if b.address != a.address + a.size or c.address != b.address + b.size:
+                continue
+            if c.mnemonic != "ret" or c.op_str:
+                continue
+            r, t = self._imm_push(a), self._imm_push(b)
+            if r is None or t is None:
+                continue
+            self.cur = a.address
+            combos[a.address] = self._obf_call(t, r)
+            skip.update({b.address, c.address})
+        return combos, skip
+
+    def _obf_call(self, target: int, cont: int) -> str:
+        call = f"{fn_name(target)}(c);" if target in self.p.entries else f"call_indirect(c, 0x{target:08x}u);"
+        if cont in self.addr_set:
+            self.labels.add(cont)
+            after = f"goto L_{cont:08x};"
+        elif cont in self.p.entries:
+            after = f"{fn_name(cont)}(c); return;"
+        else:
+            after = f"jump_indirect(c, 0x{cont:08x}u, 0x{self.cur:08x}u); return;"
+        return f"PUSH32(c, 0x{cont:08x}u); {call} {after}"
+
     # ------------------------------------------------------------ function
 
     def translate(self) -> str:
@@ -176,9 +216,15 @@ class FunctionTranslator:
             ins = self.p.decode_at(a)
             if ins is not None:
                 insns.append(ins)
+        combos, skip = self._obfuscated_calls(insns)
         body: list[tuple[object, str]] = []
         for k, ins in enumerate(insns):
+            if ins.address in skip:
+                continue
             self.cur = ins.address
+            if ins.address in combos:
+                body.append((ins, combos[ins.address]))
+                continue
             try:
                 stmt = self.instruction(ins)
             except Unsupported as e:

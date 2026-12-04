@@ -217,6 +217,17 @@ class Analyser:
 
     def _ends_block(self, func, block, ins, next_va, block_starts) -> bool:
         gid = ins.id
+        if gid in _RET and not ins.op_str:
+            obf = self._obfuscated_call(block)
+            if obf is not None:
+                target, cont = obf
+                if self._is_exec(target):
+                    func.callees.add(target)
+                block.successors.append(cont)
+                block.terminator = "obfuscated-call"
+                return True
+            block.terminator = "ret"
+            return True
         if gid in _RET:
             block.terminator = "ret"
             return True
@@ -423,6 +434,25 @@ class Analyser:
             if op.type == csx86.X86_OP_MEM and op.mem.base == 0 and op.mem.index == 0:
                 return self.import_thunks.get(op.mem.disp & 0xFFFFFFFF)
         return None
+
+    @staticmethod
+    def _push_imm(ins: "Instruction") -> int | None:
+        if ins.mnemonic != "push":
+            return None
+        s = ins.op_str.strip()
+        return int(s, 16) if re.fullmatch(r"0x[0-9a-fA-F]+", s) else None
+
+    def _obfuscated_call(self, block: Block) -> tuple[int, int] | None:
+        """`push R; push T; ret` is a call to T that returns to R, with junk between the ret
+        and R: obfuscated code hides calls this way. Returns (T, R), or None for a plain return."""
+        ins = block.instructions
+        if len(ins) < 3:
+            return None
+        r = self._push_imm(ins[-3])
+        t = self._push_imm(ins[-2])
+        if r is None or t is None or not self._in_image(r) or not self._in_image(t):
+            return None
+        return t, r
 
     def _looks_like_tail_call(self, func: Function, target: int) -> bool:
         """A jump to another known function's start, or far outside this function's
